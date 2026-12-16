@@ -1,0 +1,63 @@
+# Salida a producción: una etiqueta como v0.1.0 sobre main crea la release con el APK firmado.
+name: Publicar
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: La etiqueta está en main y coincide con la versión
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::La etiqueta debe apuntar a un commit de main."; exit 1; }
+          version=$(sed -n 's/^val versionApp = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::La etiqueta es $GITHUB_REF_NAME, pero la app es v$version."; exit 1; }
+
+      - name: Los secretos de firma existen
+        env:
+          FIRMA_BASE64: ${{ secrets.FIRMA_BASE64 }}
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+          FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
+        run: |
+          [ -n "$FIRMA_BASE64" ] && [ -n "$FIRMA_CLAVE" ] && [ -n "$FIRMA_ALIAS" ] || { echo "::error::Faltan los secretos FIRMA_BASE64, FIRMA_CLAVE o FIRMA_ALIAS. Ver el README."; exit 1; }
+          printf '%s' "$FIRMA_BASE64" | base64 --decode > "$RUNNER_TEMP/firma.jks"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - run: ./gradlew testRapidaUnitTest --console=plain
+
+      - name: Compilar y firmar
+        env:
+          FIRMA_ARCHIVO: ${{ runner.temp }}/firma.jks
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+          FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
+        run: |
+          ./gradlew assembleRelease --console=plain
+          apk="fast-post-$GITHUB_REF_NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+
+      - name: Borrar la clave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firma.jks"
+
+      - name: Crear la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" fast-post-*.apk fast-post-*.apk.sha256 --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Fast Post $GITHUB_REF_NAME"
