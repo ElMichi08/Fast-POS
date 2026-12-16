@@ -1,0 +1,19 @@
+.gradle/
+build/
+.idea/
+.kotlin/
+local.properties
+*.iml
+captures/
+# Nunca subir firmas ni claves
+*.p12
+*.pfx
+*.jks
+*.keystore
+firma.properties
+*.base64
+.env*
+
+# Datos de clientes
+*.xlsx
+!app/src/rapida/assets/menu-ejemplo.xlsx
