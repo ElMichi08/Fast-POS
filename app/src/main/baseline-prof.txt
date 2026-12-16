@@ -1,0 +1,3 @@
+# Android precompila esta parte al instalar, en vez de interpretarla mientras el cajero trabaja.
+HSPLcom/fastpos/app/**->**(**)**
+Lcom/fastpos/app/**;

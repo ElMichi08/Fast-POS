@@ -1,0 +1,7 @@
+<resources>
+    <color name="perla">#F3F4F7</color>
+    <color name="azul">#0262BD</color>
+    <style name="Theme.FastPos" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/perla</item>
+    </style>
+</resources>

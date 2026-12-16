@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Para los íconos de un solo color de Android 13: el rayo queda calado en el recibo. -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round" android:pathData="M33.27,45.18 H41.51 M29.69,54 H39.19 M32.83,62.82 H37.29" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M46.66,35.1 L76.9,35.1 L72.82,69.12 L68.58,72.9 L65.26,69.12 L61.02,72.9 L57.7,69.12 L53.46,72.9 L50.14,69.12 L45.9,72.9 L42.58,69.12 Z M64.16,39.72 L50.91,55.68 L57.8,55.68 L54.17,67.02 L68.36,50.22 L61.31,50.22 Z" />
+</vector>
