@@ -517,12 +517,16 @@ fun EstadoVacio(icono: ImageVector, titulo: String, texto: String, modifier: Mod
 
 /** El motivo del fallo queda junto al botón para reintentar sin buscarlo. */
 @Composable
-fun BotonImprimir(texto: String, modifier: Modifier = Modifier) {
-    var avisado by remember { mutableStateOf(false) }
+fun BotonImprimir(texto: String, imprimiendo: Boolean, fallo: String?, alImprimir: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AnimatedVisibility(avisado, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            Text("Todavía no hay una impresora configurada.", style = Letra.ayuda, color = Tema.colores.ambar)
-        }
-        Boton(texto, { avisado = true }, Modifier.fillMaxWidth(), TipoBoton.SECUNDARIO, icono = Iconos.imprimir)
+        if (fallo != null) Text("No se imprimió la comanda. $fallo", style = Letra.ayuda, color = Tema.colores.error)
+        Boton(
+            when {
+                imprimiendo -> "Imprimiendo…"
+                fallo != null -> "Reintentar comanda"
+                else -> texto
+            },
+            alImprimir, Modifier.fillMaxWidth(), TipoBoton.SECUNDARIO, habilitado = !imprimiendo, icono = Iconos.imprimir,
+        )
     }
 }

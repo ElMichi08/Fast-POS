@@ -58,8 +58,10 @@ import com.fastpos.app.ui.ajustes.PantallaAjustes
 import com.fastpos.app.ui.componentes.Boton
 import com.fastpos.app.ui.componentes.BotonIcono
 import com.fastpos.app.ui.componentes.Iconos
+import com.fastpos.app.ui.componentes.TextoUnaLinea
 import com.fastpos.app.ui.componentes.TipoBoton
 import com.fastpos.app.ui.componentes.pulsable
+import com.fastpos.app.ui.facturas.PantallaFacturas
 import com.fastpos.app.ui.productos.PantallaProductos
 import com.fastpos.app.ui.tema.Forma
 import com.fastpos.app.ui.tema.Letra
@@ -73,6 +75,7 @@ import kotlinx.coroutines.flow.collectLatest
 private enum class Seccion(val texto: String, val icono: ImageVector) {
     VENDER("Vender", Iconos.vender),
     VENTAS("Ventas", Iconos.ventas),
+    FACTURAS("Facturas", Iconos.facturas),
     PRODUCTOS("Productos", Iconos.productos),
     AJUSTES("Ajustes", Iconos.ajustes),
 }
@@ -113,6 +116,7 @@ fun AppPos(vm: PosViewModel) {
                             when (s) {
                                 Seccion.VENDER -> PantallaVender(vm, m, conPanel, angosta) { seccion = Seccion.PRODUCTOS }
                                 Seccion.VENTAS -> PantallaVentas(vm, angosta)
+                                Seccion.FACTURAS -> PantallaFacturas(vm, angosta)
                                 Seccion.PRODUCTOS -> PantallaProductos(vm, m, angosta)
                                 Seccion.AJUSTES -> PantallaAjustes(vm, m, oscuro, angosta)
                             }
@@ -126,7 +130,7 @@ fun AppPos(vm: PosViewModel) {
         if (compacta) {
             Column(Modifier.fillMaxSize()) {
                 contenido(Modifier.weight(1f).fillMaxWidth(), true, carritoAlLado)
-                Row(Modifier.fillMaxWidth().background(c.tarjeta).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(c.tarjeta).padding(horizontal = 6.dp, vertical = if (Tema.baja) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Seccion.entries.forEach { s -> BotonSeccion(s, s == seccion, sinFacturar, Modifier.weight(1f), conFondo = true) { seccion = s } }
                 }
             }
@@ -140,19 +144,19 @@ fun AppPos(vm: PosViewModel) {
     }
 }
 
-private val ALTO_BOTON = 74.dp
-private val ESPACIO_BOTON = 6.dp
 
 @Composable
 private fun MenuLateral(actual: Seccion, sinFacturar: Boolean, oscuro: Boolean, alCambiarTema: () -> Unit, alElegir: (Seccion) -> Unit) {
     val c = Tema.colores
-    Column(Modifier.width(104.dp).fillMaxHeight().background(c.tarjeta).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val alto = if (Tema.baja) 50.dp else 74.dp
+    val espacio = if (Tema.baja) 2.dp else 6.dp
+    Column(Modifier.width(if (Tema.baja) 92.dp else 104.dp).fillMaxHeight().background(c.tarjeta).padding(if (Tema.baja) 4.dp else 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             // Un solo fondo que se desliza hasta la sección elegida.
-            val y by animateDpAsState((ALTO_BOTON + ESPACIO_BOTON) * actual.ordinal, tween(Movimiento.MEDIO, easing = Movimiento.salida), label = "indicador")
-            Box(Modifier.offset { IntOffset(0, y.roundToPx()) }.fillMaxWidth().height(ALTO_BOTON).clip(Forma.control).background(c.azulClaro))
-            Column(verticalArrangement = Arrangement.spacedBy(ESPACIO_BOTON)) {
-                Seccion.entries.forEach { s -> BotonSeccion(s, s == actual, sinFacturar, Modifier.fillMaxWidth().height(ALTO_BOTON)) { alElegir(s) } }
+            val y by animateDpAsState((alto + espacio) * actual.ordinal, tween(Movimiento.MEDIO, easing = Movimiento.salida), label = "indicador")
+            Box(Modifier.offset { IntOffset(0, y.roundToPx()) }.fillMaxWidth().height(alto).clip(Forma.control).background(c.azulClaro))
+            Column(verticalArrangement = Arrangement.spacedBy(espacio)) {
+                Seccion.entries.forEach { s -> BotonSeccion(s, s == actual, sinFacturar, Modifier.fillMaxWidth().height(alto)) { alElegir(s) } }
             }
         }
         Spacer(Modifier.weight(1f))
@@ -168,17 +172,17 @@ private fun BotonSeccion(s: Seccion, elegida: Boolean, sinFacturar: Boolean, mod
         modifier
             .semantics { selected = elegida }
             .pulsable(Forma.control, if (elegida && conFondo) c.azulClaro else Color.Transparent, rol = Role.Tab, alTocar = alTocar)
-            .padding(vertical = 7.dp),
+            .padding(horizontal = 2.dp, vertical = if (Tema.baja) 3.dp else 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (Tema.baja) 1.dp else 3.dp, Alignment.CenterVertically),
     ) {
         Box {
-            Icon(s.icono, null, Modifier.size(26.dp), tint = color)
+            Icon(s.icono, null, Modifier.size(if (Tema.baja) 24.dp else 26.dp), tint = color)
             if (s == Seccion.VENTAS && sinFacturar) {
                 Box(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-3).dp).size(11.dp).clip(Forma.pildora).background(Color(0xFFFFC845)).border(1.5.dp, c.tarjeta, Forma.pildora))
             }
         }
-        Text(s.texto, style = Letra.ayuda.copy(fontWeight = if (elegida) FontWeight.SemiBold else FontWeight.Normal), color = color, maxLines = 1)
+        TextoUnaLinea(s.texto, estilo = Letra.ayuda.copy(fontWeight = if (elegida) FontWeight.SemiBold else FontWeight.Normal), color = color)
     }
 }
 

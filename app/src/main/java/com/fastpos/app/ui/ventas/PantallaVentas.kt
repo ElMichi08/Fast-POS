@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -45,20 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,9 +60,9 @@ import com.fastpos.app.datos.EstadoFactura
 import com.fastpos.app.datos.FiltroVentas
 import com.fastpos.app.datos.FormaPago
 import com.fastpos.app.datos.ResumenVentas
-import com.fastpos.app.datos.Venta
 import com.fastpos.app.datos.VentaConLineas
 import com.fastpos.app.dominio.comoDinero
+import com.fastpos.app.ui.EstadoComanda
 import com.fastpos.app.ui.HistorialVentas
 import com.fastpos.app.ui.Periodo
 import com.fastpos.app.ui.PosViewModel
@@ -79,13 +73,18 @@ import com.fastpos.app.ui.componentes.CampoBusqueda
 import com.fastpos.app.ui.componentes.CifraAnimada
 import com.fastpos.app.ui.componentes.Dialogo
 import com.fastpos.app.ui.componentes.EstadoVacio
+import com.fastpos.app.ui.componentes.EtiquetaEstado
+import com.fastpos.app.ui.componentes.FacturaDeVenta
 import com.fastpos.app.ui.componentes.FichaFiltro
 import com.fastpos.app.ui.componentes.FilaDeslizable
 import com.fastpos.app.ui.componentes.Iconos
+import com.fastpos.app.ui.componentes.Paginas
 import com.fastpos.app.ui.componentes.Pestana
 import com.fastpos.app.ui.componentes.Pestanas
 import com.fastpos.app.ui.componentes.Recibo
+import com.fastpos.app.ui.componentes.TextoUnaLinea
 import com.fastpos.app.ui.componentes.TipoBoton
+import com.fastpos.app.ui.componentes.TituloPantalla
 import com.fastpos.app.ui.componentes.comoDia
 import com.fastpos.app.ui.componentes.comoFecha
 import com.fastpos.app.ui.componentes.comoFechaHora
@@ -120,18 +119,21 @@ fun PantallaVentas(vm: PosViewModel, compacta: Boolean) {
                 Pestanas(Periodo.entries.map { p -> Pestana(p.texto, null, p == historial.periodo) { vm.verPeriodo(p) } }, compacta, m)
             }
             Row(Modifier.padding(horizontal = margen), verticalAlignment = Alignment.CenterVertically) {
-                Text("Ventas", Modifier.weight(1f).semantics { heading() }, style = Letra.pantalla)
+                TituloPantalla("Ventas", Modifier.weight(1f))
                 if (!compacta) pestanas(Modifier)
             }
-            if (compacta) pestanas(Modifier.padding(start = margen, end = margen, top = 14.dp))
+            if (compacta) pestanas(Modifier.padding(start = margen, end = margen, top = if (Tema.baja) 8.dp else 14.dp))
 
-            Row(Modifier.weight(1f).padding(top = 14.dp)) {
+            Row(Modifier.weight(1f).padding(top = if (Tema.baja) 8.dp else 14.dp)) {
                 Column(Modifier.weight(1f)) {
-                    ListaVentas(vm, historial, hayVentas, margen, elegida?.venta?.id.takeIf { conPanel }, Modifier.weight(1f)) { abiertaId = it }
-                    if (historial.total > 0) Paginas(historial, Modifier.padding(horizontal = margen, vertical = 10.dp), vm::irAPagina, vm::mostrarPorPagina)
+                    // Fijas abajo, salvo en pantallas cortas: ahí taparían las ventas y van al final de la lista.
+                    val fijas = Tema.alto >= if (compacta) 700.dp else 600.dp
+                    val paginas = @Composable { Paginas(historial.pagina, historial.porPagina, lista.size, historial.total, Modifier.padding(horizontal = margen, vertical = 10.dp), vm::irAPagina, vm::mostrarPorPagina) }
+                    ListaVentas(vm, historial, hayVentas, margen, elegida?.venta?.id.takeIf { conPanel }, Modifier.weight(1f), paginas.takeUnless { fijas }) { abiertaId = it }
+                    if (fijas && historial.total > 0) paginas()
                 }
                 if (conPanel && hayVentas) {
-                    PanelDetalle(elegida, Modifier.width(ANCHO_DETALLE + margen).padding(end = margen, bottom = margen)) { anulandoId = it }
+                    PanelDetalle(vm, elegida, Modifier.width(ANCHO_DETALLE + margen).padding(end = margen, bottom = margen)) { anulandoId = it }
                 }
             }
         }
@@ -150,6 +152,7 @@ private fun ListaVentas(
     margen: Dp,
     elegidaId: String?,
     modifier: Modifier,
+    alFinal: (@Composable () -> Unit)?,
     alElegir: (String) -> Unit,
 ) {
     val lista = historial.ventas
@@ -202,98 +205,7 @@ private fun ListaVentas(
                 FilaVenta(v, v.venta.id == elegidaId, Modifier.padding(horizontal = margen)) { alElegir(v.venta.id) }
             }
         }
-    }
-}
-
-@Composable
-private fun Paginas(h: HistorialVentas, modifier: Modifier, alIr: (Int) -> Unit, alMostrar: (Int) -> Unit) {
-    val c = Tema.colores
-    val primera = h.pagina * h.porPagina + 1
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val conTexto = maxWidth >= 780.dp
-        val rango = @Composable { m: Modifier ->
-            Text(
-                "${primera.conMiles()}–${(primera + h.ventas.size - 1).conMiles()} de ${h.total.conMiles()}", m,
-                style = Letra.ayuda, color = c.texto, maxLines = 1, textAlign = TextAlign.End, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        val anterior = @Composable {
-            BotonPagina(if (conTexto) "Anterior" else null, "Página anterior", h.pagina > 0, haciaAtras = true) { alIr(h.pagina - 1) }
-        }
-        val siguiente = @Composable {
-            BotonPagina(if (conTexto) "Siguiente" else null, "Página siguiente", h.pagina < h.paginas - 1, haciaAtras = false) { alIr(h.pagina + 1) }
-        }
-        val actual = @Composable { Text("Página ${(h.pagina + 1).conMiles()} de ${h.paginas.conMiles()}", style = Letra.fuerte, maxLines = 1) }
-
-        if (maxWidth >= 560.dp) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                PorPagina(h.porPagina, alMostrar)
-                rango(Modifier.weight(1f))
-                anterior()
-                actual()
-                siguiente()
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    PorPagina(h.porPagina, alMostrar)
-                    rango(Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    anterior()
-                    actual()
-                    siguiente()
-                }
-            }
-        }
-    }
-}
-
-/** Cuántas ventas se listan en cada página. */
-@Composable
-private fun PorPagina(actual: Int, alElegir: (Int) -> Unit) {
-    val c = Tema.colores
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Ver", Modifier.clearAndSetSemantics { }, style = Letra.ayuda, color = c.texto)
-        Row(Modifier.clip(Forma.control).background(c.tarjeta).border(1.dp, c.borde, Forma.control).padding(3.dp)) {
-            HistorialVentas.TAMANOS.forEach { n ->
-                val elegido = n == actual
-                Box(
-                    Modifier
-                        .semantics {
-                            selected = elegido
-                            contentDescription = "Ver $n ventas por página"
-                        }
-                        .pulsable(Forma.chica, if (elegido) c.azulClaro else c.tarjeta, rol = Role.RadioButton) { if (!elegido) alElegir(n) }
-                        .heightIn(min = 44.dp)
-                        .widthIn(min = 44.dp)
-                        .padding(horizontal = 6.dp),
-                    Alignment.Center,
-                ) { Text("$n", style = Letra.fuerte, color = if (elegido) c.azul else c.titulo, maxLines = 1) }
-            }
-        }
-    }
-}
-
-private fun Int.conMiles(): String = toString().reversed().chunked(3).joinToString(".").reversed()
-
-@Composable
-private fun BotonPagina(texto: String?, descripcion: String, habilitado: Boolean, haciaAtras: Boolean, alTocar: () -> Unit) {
-    val c = Tema.colores
-    val color = if (habilitado) c.titulo else c.deshabTexto
-    val flecha = @Composable { Icon(Iconos.flecha, null, Modifier.size(18.dp).rotate(if (haciaAtras) 180f else 0f), tint = color) }
-    Row(
-        Modifier
-            .semantics { contentDescription = descripcion }
-            .pulsable(Forma.control, if (habilitado) c.tarjeta else c.deshabFondo, if (habilitado) BorderStroke(1.5.dp, c.bordeCampo) else null, habilitado, alTocar = alTocar)
-            .heightIn(min = 50.dp)
-            .padding(horizontal = 16.dp),
-        Arrangement.spacedBy(8.dp),
-        Alignment.CenterVertically,
-    ) {
-        if (haciaAtras) flecha()
-        if (texto != null) Text(texto, style = Letra.fuerte, color = color)
-        if (!haciaAtras) flecha()
+        if (alFinal != null && historial.total > 0) item("paginas") { alFinal() }
     }
 }
 
@@ -335,11 +247,17 @@ private fun Resumen(r: ResumenVentas, modifier: Modifier) {
     val transferencia = @Composable { m: Modifier -> Dato("Transferencia", r.transferenciaCentavos, parte(r.transferenciaCentavos), Iconos.transferencia, m, FormaPago.TRANSFERENCIA.colores().first) }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        if (maxWidth >= 620.dp) {
+        if (maxWidth >= 620.dp || Tema.baja && maxWidth >= 480.dp) {
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
                 vendido(Modifier.weight(1.35f).fillMaxHeight())
                 efectivo(Modifier.weight(1f).fillMaxHeight())
                 transferencia(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else if (maxWidth < 320.dp * LocalDensity.current.fontScale) {
+            Column(Modifier.fillMaxWidth().clip(Forma.tarjeta).background(Tema.colores.tarjeta).border(1.dp, Tema.colores.borde, Forma.tarjeta)) {
+                vendido(Modifier.fillMaxWidth())
+                Renglon(FormaPago.EFECTIVO, Iconos.efectivo, r.efectivoCentavos)
+                Renglon(FormaPago.TRANSFERENCIA, Iconos.transferencia, r.transferenciaCentavos)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -353,6 +271,16 @@ private fun Resumen(r: ResumenVentas, modifier: Modifier) {
     }
 }
 
+/** Cuando no caben dos tarjetas lado a lado. */
+@Composable
+private fun Renglon(pago: FormaPago, icono: ImageVector, centavos: Long) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Icon(icono, null, Modifier.size(20.dp), tint = pago.colores().first)
+        TextoUnaLinea(pago.texto, Modifier.weight(1f), Letra.ayuda.copy(fontWeight = FontWeight.SemiBold), Tema.colores.texto)
+        CifraAnimada(centavos, Letra.precio)
+    }
+}
+
 @Composable
 private fun Dato(titulo: String, centavos: Long, detalle: String, icono: ImageVector, modifier: Modifier, colorIcono: Color, principal: Boolean = false) {
     val c = Tema.colores
@@ -361,15 +289,15 @@ private fun Dato(titulo: String, centavos: Long, detalle: String, icono: ImageVe
             .clip(Forma.tarjeta)
             .background(if (principal) c.azulClaro else c.tarjeta)
             .border(1.dp, if (principal) c.azul else c.borde, Forma.tarjeta)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = if (Tema.baja) 12.dp else 16.dp, vertical = if (Tema.baja) 8.dp else 14.dp),
         Arrangement.SpaceBetween,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icono, null, Modifier.size(20.dp), tint = colorIcono)
             Text(titulo, style = Letra.ayuda.copy(fontWeight = FontWeight.SemiBold), color = if (principal) c.azul else c.texto, maxLines = 1)
         }
-        CifraAnimada(centavos, if (principal) Letra.total else Letra.seccion, Modifier.padding(vertical = 4.dp))
-        Text(detalle, style = Letra.ayuda, color = c.texto)
+        CifraAnimada(centavos, if (principal && !Tema.baja) Letra.total else Letra.seccion, Modifier.padding(vertical = 4.dp))
+        if (principal || !Tema.baja) Text(detalle, style = Letra.ayuda, color = c.texto)
     }
 }
 
@@ -413,7 +341,7 @@ private fun FilaVenta(v: VentaConLineas, elegida: Boolean, modifier: Modifier = 
 }
 
 @Composable
-private fun PanelDetalle(v: VentaConLineas?, modifier: Modifier, alAnular: (String) -> Unit) {
+private fun PanelDetalle(vm: PosViewModel, v: VentaConLineas?, modifier: Modifier, alAnular: (String) -> Unit) {
     val c = Tema.colores
     Column(modifier.fillMaxHeight().clip(Forma.tarjeta).background(c.tarjeta).border(1.dp, c.borde, Forma.tarjeta)) {
         if (v == null) {
@@ -422,9 +350,9 @@ private fun PanelDetalle(v: VentaConLineas?, modifier: Modifier, alAnular: (Stri
         }
         Text("Detalle de la venta", Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 10.dp).semantics { heading() }, style = Letra.seccion)
         key(v.venta.id) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) { CuerpoDetalle(v) }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) { CuerpoDetalle(vm, v) }
             if (!v.venta.anulada) {
-                Box(Modifier.padding(18.dp)) { AccionesVenta(v) { alAnular(v.venta.id) } }
+                Box(Modifier.padding(18.dp)) { AccionesVenta(vm, v) { alAnular(v.venta.id) } }
             } else {
                 Spacer(Modifier.height(18.dp))
             }
@@ -433,7 +361,7 @@ private fun PanelDetalle(v: VentaConLineas?, modifier: Modifier, alAnular: (Stri
 }
 
 @Composable
-private fun CuerpoDetalle(v: VentaConLineas) {
+private fun CuerpoDetalle(vm: PosViewModel, v: VentaConLineas) {
     val c = Tema.colores
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (v.venta.anulada) {
@@ -442,32 +370,21 @@ private fun CuerpoDetalle(v: VentaConLineas) {
             }
         }
         Box(Modifier.clip(Forma.control).background(c.relleno).padding(12.dp)) { Recibo(v) }
+        FacturaDeVenta(vm, v)
     }
 }
 
 @Composable
-private fun AccionesVenta(v: VentaConLineas, alAnular: () -> Unit) {
+private fun AccionesVenta(vm: PosViewModel, v: VentaConLineas, alAnular: () -> Unit) {
+    val comandas by vm.comandas.collectAsStateWithLifecycle()
+    val estado = comandas[v.venta.id]
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BotonImprimir("Reimprimir comanda")
+        BotonImprimir(
+            if (v.venta.comandaImpresaEn == null) "Imprimir comanda" else "Reimprimir comanda",
+            estado == EstadoComanda.Imprimiendo, (estado as? EstadoComanda.Fallida)?.motivo, { vm.imprimirComanda(v) },
+        )
         if (v.venta.estadoFactura == EstadoFactura.SIN_FACTURA) Boton("Anular venta", alAnular, Modifier.fillMaxWidth(), TipoBoton.PELIGRO)
     }
-}
-
-@Composable
-private fun EtiquetaEstado(v: Venta) {
-    val c = Tema.colores
-    val (fondo, color) = when {
-        v.anulada -> c.errorClaro to c.error
-        v.estadoFactura == EstadoFactura.AUTORIZADA -> c.verdeClaro to c.verde
-        v.estadoFactura == EstadoFactura.DEVUELTA || v.estadoFactura == EstadoFactura.NO_AUTORIZADA -> c.errorClaro to c.error
-        v.estadoFactura == EstadoFactura.SIN_FACTURA -> c.amarilloClaro to c.ambar
-        else -> c.azulClaro to c.azul
-    }
-    Text(
-        if (v.anulada) "Anulada" else v.estadoFactura.texto,
-        Modifier.clip(Forma.pildora).background(fondo).padding(horizontal = 10.dp, vertical = 2.dp),
-        style = Letra.ayuda.copy(fontWeight = FontWeight.SemiBold), color = color,
-    )
 }
 
 @Composable
@@ -488,7 +405,7 @@ private fun DetalleVenta(vm: PosViewModel, v: VentaConLineas, soloAnular: Boolea
                     )
                 }
             } else if (!v.venta.anulada) {
-                AccionesVenta(v) { anulando = true }
+                AccionesVenta(vm, v) { anulando = true }
             }
         },
     ) {
@@ -502,7 +419,7 @@ private fun DetalleVenta(vm: PosViewModel, v: VentaConLineas, soloAnular: Boolea
                     )
                 }
             } else {
-                CuerpoDetalle(v)
+                CuerpoDetalle(vm, v)
             }
         }
     }

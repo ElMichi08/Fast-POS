@@ -96,8 +96,10 @@ abstract class RecorridoDeVenta {
         esperar("Venta registrada")
         esperar("Entrega de cambio")
         esperar("$0,47") // IVA 15 % incluido en 3,60
-        tocar("Imprimir comanda")
-        esperar("Todavía no hay una impresora configurada")
+        // Sin impresora la venta queda guardada y la comanda se puede reintentar.
+        esperar("No se imprimió la comanda")
+        tocar("Reintentar comanda")
+        esperar("No se imprimió la comanda")
         tocar("Empezar otra venta")
 
         // Historial: no se puede anular sin motivo; al anular deja de sumar.

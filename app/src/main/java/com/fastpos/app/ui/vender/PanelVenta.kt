@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,14 +36,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fastpos.app.datos.VentaConLineas
 import com.fastpos.app.dominio.Carrito
 import com.fastpos.app.dominio.LineaCarrito
+import com.fastpos.app.ui.EstadoComanda
 import com.fastpos.app.ui.PosViewModel
 import com.fastpos.app.ui.componentes.Boton
 import com.fastpos.app.ui.componentes.BotonIcono
@@ -53,9 +54,11 @@ import com.fastpos.app.ui.componentes.Campo
 import com.fastpos.app.ui.componentes.CifraAnimada
 import com.fastpos.app.ui.componentes.Dialogo
 import com.fastpos.app.ui.componentes.EstadoVacio
+import com.fastpos.app.ui.componentes.FacturaDeVenta
 import com.fastpos.app.ui.componentes.Ficha
 import com.fastpos.app.ui.componentes.Iconos
 import com.fastpos.app.ui.componentes.Recibo
+import com.fastpos.app.ui.componentes.SelectorCantidad
 import com.fastpos.app.ui.componentes.TipoBoton
 import com.fastpos.app.ui.componentes.pulsable
 import com.fastpos.app.ui.tema.Forma
@@ -80,18 +83,38 @@ fun PanelVenta(
         },
         contentAlignment = Alignment.TopCenter,
         label = "panel",
+        // La misma venta cambia cuando responde el SRI: se actualiza en su sitio, sin repetir la entrada.
+        contentKey = { it?.venta?.id },
     ) { venta ->
-        if (venta != null) VentaRegistrada(venta, vm::nuevaVenta) else VentaActual(vm, carrito, alAnotar, alVolver)
+        if (venta != null) VentaRegistrada(vm, venta) else VentaActual(vm, carrito, alAnotar, alVolver)
     }
 }
 
 @Composable
-private fun VentaRegistrada(venta: VentaConLineas, alSeguir: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.weight(1f).widthIn(max = 460.dp).verticalScroll(rememberScrollState())) { Recibo(venta, celebrar = true) }
-        Column(Modifier.widthIn(max = 460.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            BotonImprimir("Imprimir comanda")
-            Boton("Empezar otra venta", alSeguir, Modifier.fillMaxWidth(), grande = true)
+private fun VentaRegistrada(vm: PosViewModel, venta: VentaConLineas) {
+    val comandas by vm.comandas.collectAsStateWithLifecycle()
+    val estado = comandas[venta.venta.id]
+    val imprimir: @Composable (Modifier) -> Unit = {
+        BotonImprimir(
+            if (estado == EstadoComanda.Impresa) "Imprimir copia" else "Imprimir comanda",
+            estado == EstadoComanda.Imprimiendo, (estado as? EstadoComanda.Fallida)?.motivo, { vm.imprimirComanda(venta) }, it,
+        )
+    }
+    Column(Modifier.fillMaxSize().padding(if (Tema.baja) 10.dp else 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f).widthIn(max = 460.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            Recibo(venta, celebrar = true)
+            FacturaDeVenta(vm, venta)
+        }
+        if (Tema.baja && LocalConfiguration.current.screenWidthDp >= 560) {
+            Row(Modifier.widthIn(max = 640.dp).padding(top = 10.dp), Arrangement.spacedBy(10.dp), Alignment.Bottom) {
+                imprimir(Modifier.weight(1f))
+                Boton("Empezar otra venta", vm::nuevaVenta, Modifier.weight(1f))
+            }
+        } else {
+            Column(Modifier.widthIn(max = 460.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                imprimir(Modifier)
+                Boton("Empezar otra venta", vm::nuevaVenta, Modifier.fillMaxWidth(), grande = true)
+            }
         }
     }
 }
@@ -124,14 +147,15 @@ private fun VentaActual(vm: PosViewModel, carrito: Carrito, alAnotar: (Long) -> 
 
         if (carrito.vacio) {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                EstadoVacio(Iconos.vender, "Sin productos", "Toca un producto para agregarlo.")
+                EstadoVacio(Iconos.vender, "Sin productos", "Toca un producto para agregarlo.", Modifier.verticalScroll(rememberScrollState()))
             }
         } else {
             LazyColumn(Modifier.weight(1f), lista) {
                 items(carrito.lineas, key = { it.id }) { linea ->
                     Linea(
                         linea,
-                        alCambiar = { vm.cambiarCantidad(linea.id, it) },
+                        alSumar = { vm.cambiarCantidad(linea.id, it) },
+                        alPoner = { vm.ponerCantidad(linea.id, it) },
                         alAnotar = { alAnotar(linea.id) },
                         Modifier.animateItem(
                             fadeInSpec = tween(Movimiento.MEDIO),
@@ -155,7 +179,7 @@ private fun VentaActual(vm: PosViewModel, carrito: Carrito, alAnotar: (Long) -> 
 }
 
 @Composable
-private fun Linea(linea: LineaCarrito, alCambiar: (Int) -> Unit, alAnotar: () -> Unit, modifier: Modifier = Modifier) {
+private fun Linea(linea: LineaCarrito, alSumar: (Int) -> Unit, alPoner: (Int) -> Unit, alAnotar: () -> Unit, modifier: Modifier = Modifier) {
     val c = Tema.colores
     val nombre = linea.item.producto.nombre
     Column(modifier.fillMaxWidth()) {
@@ -175,19 +199,7 @@ private fun Linea(linea: LineaCarrito, alCambiar: (Int) -> Unit, alAnotar: () ->
                 Icon(Iconos.nota, null, Modifier.size(18.dp), tint = c.azul)
                 Text(linea.nota.ifEmpty { "Agregar nota" }, Modifier.padding(end = 8.dp), style = Letra.ayuda, color = if (linea.nota.isEmpty()) c.azul else c.titulo)
             }
-            Row(Modifier.border(1.dp, c.bordeCampo, Forma.chica), verticalAlignment = Alignment.CenterVertically) {
-                val uno = linea.cantidad == 1
-                BotonIcono(
-                    if (uno) Iconos.basura else Iconos.menos, if (uno) "Quitar $nombre" else "Uno menos de $nombre", { alCambiar(-1) },
-                    color = if (uno) c.error else c.titulo, tamano = 46.dp,
-                )
-                AnimatedContent(
-                    linea.cantidad,
-                    transitionSpec = { (scaleIn(tween(Movimiento.CORTO, easing = Movimiento.salida), initialScale = 1.35f) + fadeIn(tween(80))) togetherWith fadeOut(tween(60)) },
-                    label = "cantidad",
-                ) { Text("$it", Modifier.widthIn(min = 30.dp), style = Letra.fuerte, textAlign = TextAlign.Center) }
-                BotonIcono(Iconos.mas, "Uno más de $nombre", { alCambiar(1) }, tamano = 46.dp)
-            }
+            SelectorCantidad(linea.cantidad, nombre, alSumar, alPoner)
         }
         HorizontalDivider(color = c.borde)
     }

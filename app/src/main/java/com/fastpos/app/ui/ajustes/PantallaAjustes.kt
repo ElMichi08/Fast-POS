@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fastpos.app.datos.Menu
 import com.fastpos.app.datos.ModoIva
 import com.fastpos.app.datos.ProductoMenu
@@ -45,11 +46,14 @@ import com.fastpos.app.dominio.comoDinero
 import com.fastpos.app.dominio.comoPorcentaje
 import com.fastpos.app.dominio.desglosarIvaIncluido
 import com.fastpos.app.ui.PosViewModel
+import com.fastpos.app.ui.componentes.Boton
 import com.fastpos.app.ui.componentes.Corte
 import com.fastpos.app.ui.componentes.Dato
 import com.fastpos.app.ui.componentes.FilaInterruptor
 import com.fastpos.app.ui.componentes.Iconos
 import com.fastpos.app.ui.componentes.PapelCortado
+import com.fastpos.app.ui.componentes.TipoBoton
+import com.fastpos.app.ui.componentes.TituloPantalla
 import com.fastpos.app.ui.componentes.pulsable
 import com.fastpos.app.ui.tema.Forma
 import com.fastpos.app.ui.tema.Letra
@@ -64,14 +68,26 @@ fun PantallaAjustes(vm: PosViewModel, menu: Menu, oscuro: Boolean, compacta: Boo
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (compacta) 14.dp else 22.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Ajustes", Modifier.semantics { heading() }, style = Letra.pantalla)
+            TituloPantalla("Ajustes")
             if (dosColumnas) {
                 Row(Modifier.widthIn(max = 1180.dp), Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1.15f)) { SeccionIva(menu, vm::elegirIva) }
-                    Column(Modifier.weight(1f)) { SeccionEquipo(vm, menu, oscuro, compacta) }
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(16.dp)) {
+                        SeccionNegocio(vm)
+                        SeccionFirma(vm)
+                        SeccionCorreo(vm)
+                        SeccionAmbiente(vm)
+                        SeccionImpresora(vm)
+                        SeccionEquipo(vm, menu, oscuro, compacta)
+                    }
                 }
             } else {
                 SeccionIva(menu, vm::elegirIva)
+                SeccionNegocio(vm)
+                SeccionFirma(vm)
+                SeccionCorreo(vm)
+                SeccionAmbiente(vm)
+                SeccionImpresora(vm)
                 SeccionEquipo(vm, menu, oscuro, compacta)
             }
         }
@@ -79,7 +95,7 @@ fun PantallaAjustes(vm: PosViewModel, menu: Menu, oscuro: Boolean, compacta: Boo
 }
 
 @Composable
-private fun Seccion(icono: ImageVector, titulo: String, texto: String, contenido: @Composable ColumnScope.() -> Unit) {
+internal fun Seccion(icono: ImageVector, titulo: String, texto: String, contenido: @Composable ColumnScope.() -> Unit) {
     val c = Tema.colores
     Column(
         Modifier.fillMaxWidth().clip(Forma.tarjeta).background(c.tarjeta).border(1.dp, c.borde, Forma.tarjeta).padding(20.dp),
@@ -178,6 +194,23 @@ private fun EjemploDeIva(item: ProductoMenu) {
             Text("El cliente paga", Modifier.weight(1f), style = Letra.fuerte)
             Text(precio.comoDinero(), style = Letra.seccion, color = c.verde)
         }
+    }
+}
+
+// ---------- Impresora
+
+@Composable
+private fun SeccionImpresora(vm: PosViewModel) {
+    val imprimiendo by vm.imprimiendo.collectAsStateWithLifecycle()
+    Seccion(Iconos.imprimir, "Impresora", "La que viene integrada en este equipo") {
+        Boton(
+            if (imprimiendo) "Imprimiendo…" else "Imprimir prueba",
+            vm::imprimirPrueba,
+            Modifier.fillMaxWidth(),
+            TipoBoton.SECUNDARIO,
+            habilitado = !imprimiendo,
+            icono = Iconos.imprimir,
+        )
     }
 }
 

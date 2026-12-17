@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -85,7 +88,7 @@ fun PantallaVender(vm: PosViewModel, menu: Menu, carritoAlLado: Boolean, compact
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (menu.activos.isEmpty()) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    EstadoVacio(Iconos.productos, "Todavía no hay productos", "Agrega tu menú para empezar a vender.") {
+                    EstadoVacio(Iconos.productos, "Todavía no hay productos", "Agrega tu menú para empezar a vender.", Modifier.verticalScroll(rememberScrollState())) {
                         Boton("Ir a Productos", irAProductos)
                     }
                 }
@@ -139,10 +142,10 @@ private fun BarraVenta(unidades: Int, total: Long, alTocar: () -> Unit) {
     val c = Tema.colores
     Row(
         Modifier
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = if (Tema.baja) 6.dp else 10.dp)
             .fillMaxWidth()
             .pulsable(Forma.tarjeta, c.exito, alTocar = alTocar)
-            .heightIn(min = 60.dp)
+            .heightIn(min = if (Tema.baja) 48.dp else 60.dp)
             .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -156,8 +159,10 @@ private fun BarraVenta(unidades: Int, total: Long, alTocar: () -> Unit) {
 @Composable
 private fun Cuadricula(vm: PosViewModel, resultado: Resultado, cantidades: Map<String, Int>, compacta: Boolean, margen: Dp, modifier: Modifier = Modifier) {
     val haptica = LocalHapticFeedback.current
+    // Con la letra agrandada los nombres piden más ancho; si no hay para dos columnas, queda una.
+    val minimo = if (compacta) (132 * LocalDensity.current.fontScale).coerceIn(132f, 156f).dp else 164.dp
 
-    Column(modifier.padding(top = margen)) {
+    Column(modifier.padding(top = if (Tema.baja) 10.dp else margen)) {
         FiltrosCatalogo(vm.buscadorVenta, resultado, margen)
         if (resultado.items.isEmpty()) {
             SinResultados(resultado)
@@ -165,7 +170,7 @@ private fun Cuadricula(vm: PosViewModel, resultado: Resultado, cantidades: Map<S
             ListaPorFiltro(resultado) { suyo ->
                 LazyVerticalGrid(
                     modifier = suyo,
-                    columns = GridCells.Adaptive(if (compacta) 148.dp else 164.dp),
+                    columns = GridCells.Adaptive(minimo),
                     contentPadding = PaddingValues(start = margen, end = margen, top = 2.dp, bottom = margen),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -210,11 +215,11 @@ internal fun TarjetaProducto(item: ProductoMenu, cantidad: Int, modifier: Modifi
             .fillMaxWidth()
             .semantics { contentDescription = "${p.nombre}, ${p.precioCentavos.comoDinero()}" + if (elegido) ", $cantidad en la venta" else "" }
             .pulsable(Forma.tarjeta, c.tarjeta, BorderStroke(if (elegido) 2.dp else 1.dp, if (elegido) c.azul else c.borde), alTocar = alTocar)
-            .heightIn(min = 148.dp)
-            .padding(13.dp),
+            .heightIn(min = if (Tema.baja) 116.dp else 148.dp)
+            .padding(if (Tema.baja) 10.dp else 13.dp),
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Top) {
-            Dibujo(p.dibujo)
+            Dibujo(p.dibujo, tamano = if (Tema.baja) 36.dp else 44.dp)
             Box(
                 Modifier
                     .graphicsLayer { scaleX = salto.value; scaleY = salto.value }
