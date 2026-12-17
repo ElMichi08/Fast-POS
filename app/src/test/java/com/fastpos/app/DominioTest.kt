@@ -69,6 +69,12 @@ class DominioTest {
         assertEquals(800L, c.total)
     }
 
+    @Test fun `la cantidad escrita reemplaza a la anterior y no pasa del maximo`() {
+        val c = Carrito().agregar(item("a", 250)).agregar(item("b", 100))
+        assertEquals(listOf(20, 1), c.ponerCantidad(c.lineas[0].id, 20).lineas.map { it.cantidad })
+        assertEquals(999, c.ponerCantidad(c.lineas[0].id, 5000).lineas[0].cantidad)
+    }
+
     @Test fun `restar la ultima unidad quita la linea`() {
         val c = Carrito().agregar(item("a", 250))
         assertTrue(c.cambiarCantidad(c.lineas[0].id, -1).vacio)

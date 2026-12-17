@@ -38,10 +38,14 @@ data class Carrito(val lineas: List<LineaCarrito> = emptyList(), private val sig
     }
 
     /** Al llegar a cero, la línea se quita. */
-    fun cambiarCantidad(lineaId: Long, delta: Int): Carrito = copy(
+    fun cambiarCantidad(lineaId: Long, delta: Int): Carrito = conCantidad(lineaId) { it + delta }
+
+    fun ponerCantidad(lineaId: Long, cantidad: Int): Carrito = conCantidad(lineaId) { cantidad }
+
+    private fun conCantidad(lineaId: Long, nueva: (Int) -> Int): Carrito = copy(
         lineas = lineas.mapNotNull {
             if (it.id != lineaId) it
-            else (it.cantidad + delta).coerceAtMost(CANTIDAD_MAXIMA).takeIf { n -> n > 0 }?.let { n -> it.copy(cantidad = n) }
+            else nueva(it.cantidad).coerceAtMost(CANTIDAD_MAXIMA).takeIf { n -> n > 0 }?.let { n -> it.copy(cantidad = n) }
         },
     )
 
