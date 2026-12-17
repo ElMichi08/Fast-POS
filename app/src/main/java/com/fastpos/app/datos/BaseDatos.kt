@@ -15,6 +15,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.fastpos.app.factura.Ambiente
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -26,6 +27,11 @@ interface MenuDao {
     fun negocio(): Flow<Negocio?>
 
     @Upsert suspend fun guardar(negocio: Negocio)
+
+    @Query("SELECT * FROM emisor WHERE id = 1")
+    fun emisor(): Flow<Emisor?>
+
+    @Upsert suspend fun guardar(emisor: Emisor)
 
     @Query("SELECT * FROM categoria ORDER BY orden, nombre")
     fun categorias(): Flow<List<Categoria>>
@@ -82,6 +88,19 @@ private const val COINCIDE =
         "AND (NOT :buscando OR numero = :numero " +
         "OR EXISTS (SELECT 1 FROM venta_linea l WHERE l.ventaId = venta.id AND l.nombre IN (:nombres)))"
 
+data class ResumenPruebas(val ventas: Int = 0, val totalCentavos: Long = 0)
+
+/** Si tiene factura, manda el ambiente de la factura; si no, el que había al cobrar. */
+private const val DE_PRUEBA =
+    "(id IN (SELECT ventaId FROM factura WHERE ambiente = 'PRUEBAS') " +
+        "OR (ambiente = 'PRUEBAS' AND id NOT IN (SELECT ventaId FROM factura)))"
+
+data class CuentaPorEstado(val estadoFactura: EstadoFactura, val cantidad: Int)
+
+private const val COINCIDE_FACTURA =
+    "FROM venta v JOIN factura f ON f.ventaId = v.id WHERE v.creadaEn >= :desde AND v.estadoFactura IN (:estados) " +
+        "AND (NOT :buscando OR f.secuencial = :numero OR f.identificacion LIKE :texto || '%' OR f.nombre IN (:nombres))"
+
 @Dao
 interface VentaDao {
     @Query("SELECT COALESCE(MAX(numero), 0) + 1 FROM venta")
@@ -90,14 +109,85 @@ interface VentaDao {
     @Insert suspend fun insertar(venta: Venta)
     @Insert suspend fun insertarLineas(lineas: List<VentaLinea>)
 
-    /** El número se asigna dentro de la transacción para que nunca se repita. */
+    /** Los números se asignan dentro de la transacción para que nunca se repitan. [factura] es null si no la piden. */
     @Transaction
-    suspend fun registrar(venta: Venta, lineas: List<VentaLinea>): VentaConLineas {
-        val numerada = venta.copy(numero = siguienteNumero())
-        insertar(numerada)
+    suspend fun registrar(venta: Venta, lineas: List<VentaLinea>, factura: Factura?): VentaConLineas {
+        insertar(venta.copy(numero = siguienteNumero()))
         insertarLineas(lineas)
-        return VentaConLineas(numerada, lineas)
+        if (factura != null) {
+            val siguiente = ultimoSecuencial(factura.ambiente, factura.establecimiento, factura.puntoEmision) + 1
+            insertar(factura.copy(secuencial = maxOf(siguiente, factura.secuencial)))
+        }
+        return leer(venta.id)
     }
+
+    @Transaction
+    @Query("SELECT * FROM venta WHERE id = :id")
+    suspend fun leer(id: String): VentaConLineas
+
+    @Insert suspend fun insertar(factura: Factura)
+    @Update suspend fun actualizar(factura: Factura): Int
+
+    @Query("SELECT COALESCE(MAX(secuencial), 0) FROM factura WHERE ambiente = :ambiente AND establecimiento = :establecimiento AND puntoEmision = :puntoEmision")
+    suspend fun ultimoSecuencial(ambiente: Ambiente, establecimiento: String, puntoEmision: String): Long
+
+    @Query("SELECT * FROM factura WHERE ventaId = :ventaId")
+    suspend fun factura(ventaId: String): Factura?
+
+    /** La más reciente a nombre de esa persona: evita escribir otra vez sus datos. */
+    @Query("SELECT * FROM factura WHERE identificacion = :identificacion ORDER BY creadaEn DESC LIMIT 1")
+    suspend fun facturaPrevia(identificacion: String): Factura?
+
+    /** Las que se quedaron a medias, por falta de internet o porque se cerró la app. */
+    @Query("SELECT id FROM venta WHERE estadoFactura IN ('PENDIENTE_ENVIO', 'EN_PROCESAMIENTO') AND anuladaEn IS NULL ORDER BY numero")
+    suspend fun facturasSinTerminar(): List<String>
+
+    /** Ya autorizadas, pero el comprador todavía no las recibe en su correo. */
+    @Query(
+        "SELECT f.ventaId FROM factura f JOIN venta v ON v.id = f.ventaId " +
+            "WHERE v.estadoFactura = 'AUTORIZADA' AND f.entrega IN ('CORREO', 'AMBAS') AND f.correoEnviadoEn IS NULL ORDER BY v.numero",
+    )
+    suspend fun correosPendientes(): List<String>
+
+    @Query("UPDATE factura SET impresaEn = :cuando WHERE ventaId = :ventaId")
+    suspend fun marcarFacturaImpresa(ventaId: String, cuando: Long)
+
+    @Query("UPDATE factura SET correoEnviadoEn = :cuando WHERE ventaId = :ventaId")
+    suspend fun marcarCorreoEnviado(ventaId: String, cuando: Long)
+
+    @Query("UPDATE venta SET estadoFactura = :estado WHERE id = :ventaId")
+    suspend fun cambiarEstado(ventaId: String, estado: EstadoFactura)
+
+    @Transaction
+    suspend fun guardar(factura: Factura, estado: EstadoFactura) {
+        // Si la borraron mientras respondía el SRI, ya no hay nada que guardar.
+        if (actualizar(factura) == 1) cambiarEstado(factura.ventaId, estado)
+    }
+
+    @Query("SELECT COUNT(*) AS ventas, COALESCE(SUM(totalCentavos), 0) AS totalCentavos FROM venta WHERE $DE_PRUEBA")
+    fun resumenDePrueba(): Flow<ResumenPruebas>
+
+    @Query("SELECT id FROM venta WHERE $DE_PRUEBA")
+    suspend fun idsDePrueba(): List<String>
+
+    @Query("DELETE FROM factura WHERE ventaId IN (:ventas) AND ambiente = 'PRUEBAS'") suspend fun quitarFacturas(ventas: List<String>)
+    @Query("DELETE FROM venta_linea WHERE ventaId IN (:ventas)") suspend fun quitarLineas(ventas: List<String>)
+    @Query("DELETE FROM venta WHERE id IN (:ventas)") suspend fun quitarVentas(ventas: List<String>)
+
+    /** Solo lo hecho en el ambiente de pruebas. De una venta con factura real no se toca nada. */
+    @Transaction
+    suspend fun borrarPruebas() {
+        // Por partes: SQLite no acepta más de 999 valores en una consulta.
+        idsDePrueba().chunked(500).forEach { ventas ->
+            quitarFacturas(ventas)
+            quitarLineas(ventas)
+            quitarVentas(ventas)
+        }
+    }
+
+    @Transaction
+    @Query("SELECT * FROM venta WHERE id = :id")
+    fun venta(id: String): Flow<VentaConLineas?>
 
     /** Ordenar por fecha usa su índice: abrir una página no recorre las demás ventas. */
     @Transaction
@@ -112,6 +202,21 @@ interface VentaDao {
         desde: Long, pago: FormaPago?, sinFactura: Boolean, anuladas: Boolean,
         buscando: Boolean, numero: Long?, nombres: List<String>,
     ): Flow<Int>
+
+    @Transaction
+    @Query("SELECT v.* $COINCIDE_FACTURA ORDER BY v.creadaEn DESC, v.numero DESC LIMIT :limite OFFSET :salto")
+    fun paginaFacturas(
+        desde: Long, limite: Int, salto: Int, estados: List<EstadoFactura>, buscando: Boolean, texto: String, numero: Long?, nombres: List<String>,
+    ): Flow<List<VentaConLineas>>
+
+    @Query("SELECT COUNT(*) $COINCIDE_FACTURA")
+    fun contarFacturas(desde: Long, estados: List<EstadoFactura>, buscando: Boolean, texto: String, numero: Long?, nombres: List<String>): Flow<Int>
+
+    @Query("SELECT estadoFactura, COUNT(*) AS cantidad FROM venta WHERE creadaEn >= :desde AND estadoFactura != 'SIN_FACTURA' GROUP BY estadoFactura")
+    fun facturasPorEstado(desde: Long): Flow<List<CuentaPorEstado>>
+
+    @Query("SELECT DISTINCT nombre FROM factura WHERE creadaEn >= :desde")
+    suspend fun compradores(desde: Long): List<String>
 
     // CROSS JOIN fija el orden: primero las ventas del período. Si SQLite elige, recorre todas las líneas.
     @Query("SELECT DISTINCT l.nombre FROM venta v CROSS JOIN venta_linea l ON l.ventaId = v.id WHERE v.creadaEn >= :desde")
@@ -144,16 +249,28 @@ interface VentaDao {
             "WHERE id = :id AND anuladaEn IS NULL AND estadoFactura = 'SIN_FACTURA'",
     )
     suspend fun anular(id: String, motivo: String, cuando: Long): Int
+
+    @Query("SELECT comandaImpresaEn IS NOT NULL FROM venta WHERE id = :id")
+    suspend fun comandaImpresa(id: String): Boolean
+
+    /** Conserva la hora de la primera impresión. */
+    @Query("UPDATE venta SET comandaImpresaEn = :cuando WHERE id = :id AND comandaImpresaEn IS NULL")
+    suspend fun marcarComanda(id: String, cuando: Long)
 }
 
 @Database(
-    entities = [TarifaIva::class, Negocio::class, Categoria::class, Producto::class, Venta::class, VentaLinea::class],
-    version = 5,
+    entities = [TarifaIva::class, Negocio::class, Categoria::class, Producto::class, Venta::class, VentaLinea::class, Emisor::class, Factura::class],
+    version = 10,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = BaseDatos.IvaPorNegocio::class),
         AutoMigration(from = 2, to = 3, spec = BaseDatos.ModosDeIva::class),
         // De la 3 a la 4 se pasa con masDibujos.
         AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8),
+        AutoMigration(from = 8, to = 9),
+        AutoMigration(from = 9, to = 10),
     ],
 )
 abstract class BaseDatos : RoomDatabase() {

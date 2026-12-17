@@ -4,6 +4,10 @@ import com.fastpos.app.dominio.Carrito
 import com.fastpos.app.dominio.ImporteGravado
 import com.fastpos.app.dominio.desglosarIvaIncluido
 import com.fastpos.app.dominio.normalizar
+import com.fastpos.app.factura.Ambiente
+import com.fastpos.app.factura.Comprador
+import com.fastpos.app.factura.Entrega
+import java.security.SecureRandom
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -12,6 +16,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 data class Menu(
     val productos: List<ProductoMenu>,
@@ -42,6 +47,13 @@ enum class FiltroVentas(val texto: String, val pago: FormaPago? = null) {
     ANULADAS("Anuladas"),
 }
 
+enum class FiltroFacturas(val texto: String, val estados: List<EstadoFactura>) {
+    TODAS("Todas", EstadoFactura.entries - EstadoFactura.SIN_FACTURA),
+    AUTORIZADAS("Autorizadas", listOf(EstadoFactura.AUTORIZADA)),
+    PENDIENTES("Pendientes", listOf(EstadoFactura.PENDIENTE_ENVIO, EstadoFactura.EN_PROCESAMIENTO)),
+    RECHAZADAS("Rechazadas", listOf(EstadoFactura.DEVUELTA, EstadoFactura.NO_AUTORIZADA)),
+}
+
 /** @param total cuántas coinciden en todas las páginas. */
 data class PaginaVentas(val ventas: List<VentaConLineas>, val total: Int)
 
@@ -66,6 +78,9 @@ class Repositorio(private val db: BaseDatos, private val ahora: () -> Long = Sys
                 modoIva = negocio.iva,
             )
         }
+
+    val emisor: Flow<Emisor?> = db.menu().emisor()
+    suspend fun guardar(emisor: Emisor) = db.menu().guardar(emisor)
 
     suspend fun elegirIva(modo: ModoIva) = db.menu().guardar((db.menu().negocio().first() ?: Negocio()).copy(iva = modo))
 
@@ -93,6 +108,27 @@ class Repositorio(private val db: BaseDatos, private val ahora: () -> Long = Sys
         )
     }.flowOn(Dispatchers.Default)
 
+    /** Igual que [ventas], pero busca por el número de la factura, la cédula o RUC, o el nombre del comprador. */
+    fun facturas(desde: Long, pagina: Int, porPagina: Int, filtro: FiltroFacturas, busqueda: String): Flow<PaginaVentas> = flow {
+        val texto = busqueda.trim()
+        // De «002-001-000000004» basta la última parte.
+        val numero = texto.substringAfterLast('-').toLongOrNull()
+        val palabras = normalizar(texto).split(' ').filter { it.isNotBlank() }
+        val buscando = palabras.isNotEmpty()
+        val nombres = if (!buscando || numero != null) emptyList() else {
+            db.ventas().compradores(desde).filter { n -> normalizar(n).let { t -> palabras.all { it in t } } }.take(MAXIMO_DE_NOMBRES)
+        }
+        emitAll(
+            combine(
+                db.ventas().paginaFacturas(desde, porPagina, pagina * porPagina, filtro.estados, buscando, texto, numero, nombres),
+                db.ventas().contarFacturas(desde, filtro.estados, buscando, texto, numero, nombres),
+            ) { facturas, total -> PaginaVentas(facturas, total) },
+        )
+    }.flowOn(Dispatchers.Default)
+
+    fun facturasPorEstado(desde: Long): Flow<Map<EstadoFactura, Int>> =
+        db.ventas().facturasPorEstado(desde).map { l -> l.associate { it.estadoFactura to it.cantidad } }
+
     fun resumenDesde(desde: Long): Flow<ResumenVentas> = db.ventas().resumen(desde)
 
     suspend fun guardar(producto: Producto) {
@@ -119,7 +155,10 @@ class Repositorio(private val db: BaseDatos, private val ahora: () -> Long = Sys
         require(categoria.nombre.isNotBlank() && !db.menu().listaCategorias().nombreUsado(categoria.nombre, categoria.id))
     }
 
-    suspend fun registrarVenta(carrito: Carrito, pago: FormaPago, recibido: Long?): VentaConLineas {
+    /** @param comprador si pidió factura. Queda guardada con la venta; enviarla al SRI es un paso aparte que puede fallar. */
+    suspend fun registrarVenta(
+        carrito: Carrito, pago: FormaPago, recibido: Long?, comprador: Comprador? = null, entrega: Entrega = Entrega.AMBAS,
+    ): VentaConLineas {
         require(!carrito.vacio) { "No se registra una venta sin productos" }
         val desglose = desglosarIvaIncluido(carrito.lineas.map { ImporteGravado(it.total, it.item.tarifa.puntosBase) })
         val id = nuevoId()
@@ -132,6 +171,9 @@ class Repositorio(private val db: BaseDatos, private val ahora: () -> Long = Sys
             subtotalCentavos = desglose.subtotal,
             ivaCentavos = desglose.iva,
             totalCentavos = carrito.total,
+            estadoFactura = if (comprador == null) EstadoFactura.SIN_FACTURA else EstadoFactura.PENDIENTE_ENVIO,
+            // Sin datos del negocio todavía no hay ambiente: esa venta no es una prueba.
+            ambiente = emisor.first()?.ambiente ?: Ambiente.PRODUCCION,
         )
         val lineas = carrito.lineas.mapIndexed { i, l ->
             VentaLinea(
@@ -147,13 +189,55 @@ class Repositorio(private val db: BaseDatos, private val ahora: () -> Long = Sys
                 nota = l.nota,
             )
         }
-        return db.ventas().registrar(venta, lineas)
+        return db.ventas().registrar(venta, lineas, comprador?.let { facturaNueva(venta, it, entrega) })
     }
+
+    private suspend fun facturaNueva(venta: Venta, comprador: Comprador, entrega: Entrega): Factura {
+        require(comprador.completo && entrega.porCorreo)
+        val emisor = checkNotNull(emisor.first()) { "Faltan los datos del negocio" }
+        return Factura(
+            ventaId = venta.id,
+            ambiente = emisor.ambiente,
+            establecimiento = emisor.establecimiento,
+            puntoEmision = emisor.puntoEmision,
+            secuencial = emisor.siguienteFactura, // el DAO lo sube si ya se usó
+            codigoNumerico = SecureRandom().nextInt(100_000_000).toString().padStart(8, '0'),
+            creadaEn = venta.creadaEn,
+            identificacion = comprador.identificacion,
+            nombre = comprador.nombre.trim(),
+            correo = comprador.correo.trim(),
+            entrega = entrega,
+        )
+    }
+
+    fun venta(id: String): Flow<VentaConLineas?> = db.ventas().venta(id)
+    suspend fun factura(ventaId: String): Factura? = db.ventas().factura(ventaId)
+    suspend fun facturasSinTerminar(): List<String> = db.ventas().facturasSinTerminar()
+    suspend fun correosPendientes(): List<String> = db.ventas().correosPendientes()
+    suspend fun marcarFacturaImpresa(ventaId: String) = db.ventas().marcarFacturaImpresa(ventaId, ahora())
+    suspend fun marcarCorreoEnviado(ventaId: String) = db.ventas().marcarCorreoEnviado(ventaId, ahora())
+    suspend fun guardar(factura: Factura, estado: EstadoFactura) = db.ventas().guardar(factura, estado)
+
+    val pruebas: Flow<ResumenPruebas> = db.ventas().resumenDePrueba()
+    suspend fun borrarPruebas() = db.ventas().borrarPruebas()
+
+    /** Null si con esta serie todavía no se emite ninguna factura real. */
+    suspend fun ultimaEnProduccion(emisor: Emisor): Long? =
+        db.ventas().ultimoSecuencial(Ambiente.PRODUCCION, emisor.establecimiento, emisor.puntoEmision).takeIf { it > 0 }
+
+    suspend fun siguienteSecuencial(ambiente: Ambiente, emisor: Emisor): Long =
+        maxOf(db.ventas().ultimoSecuencial(ambiente, emisor.establecimiento, emisor.puntoEmision) + 1, emisor.siguienteFactura)
+
+    suspend fun compradorPrevio(identificacion: String): Comprador? =
+        db.ventas().facturaPrevia(identificacion)?.let { Comprador(it.identificacion, it.nombre, it.correo) }
 
     suspend fun anular(ventaId: String, motivo: String): Boolean {
         require(motivo.isNotBlank())
         return db.ventas().anular(ventaId, motivo.trim(), ahora()) == 1
     }
+
+    suspend fun comandaImpresa(ventaId: String): Boolean = db.ventas().comandaImpresa(ventaId)
+    suspend fun marcarComanda(ventaId: String) = db.ventas().marcarComanda(ventaId, ahora())
 
     suspend fun unidadesVendidas(desde: Long, hasta: Long): Map<String, Int> =
         db.ventas().unidadesVendidas(desde, hasta).associate { it.productoId to it.unidades }

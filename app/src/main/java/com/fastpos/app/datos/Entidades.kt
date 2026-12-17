@@ -7,6 +7,9 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import com.fastpos.app.factura.Ambiente
+import com.fastpos.app.factura.Entrega
+import com.fastpos.app.factura.comoSecuencial
 
 // Los identificadores son UUID para poder sincronizar varias cajas más adelante sin choques.
 
@@ -29,6 +32,39 @@ data class Negocio(
     /** Tarifa general vigente. Es un dato para poder cambiarla sin actualizar la aplicación. */
     val tarifaId: String = BaseDatos.TARIFA_15,
 )
+
+/** [leyenda] es el texto exacto que exige la ficha técnica del SRI. El régimen general no lleva ninguna. */
+enum class Regimen(val texto: String, val leyenda: String?) {
+    GENERAL("General", null),
+    RIMPE_EMPRENDEDOR("RIMPE Emprendedor", "CONTRIBUYENTE RÉGIMEN RIMPE"),
+    RIMPE_POPULAR("RIMPE Negocio Popular", "CONTRIBUYENTE NEGOCIO POPULAR - RÉGIMEN RIMPE"),
+}
+
+/** Quién emite las facturas, como consta en su certificado de RUC. Hay una sola fila, y no existe hasta que el dueño la llena. */
+@Entity(tableName = "emisor")
+data class Emisor(
+    @PrimaryKey val id: Int = 1,
+    val ruc: String,
+    val razonSocial: String,
+    val nombreComercial: String,
+    val direccion: String,
+    val establecimiento: String,
+    val puntoEmision: String,
+    /** Para continuar la numeración de otro sistema. Si ya hay una factura con un número mayor, vale ese. */
+    val siguienteFactura: Long,
+    val regimen: Regimen,
+    val obligadoContabilidad: Boolean,
+    /** Quien desarrolla el sistema. El SRI exige que conste en cada factura. */
+    val rucProveedor: String,
+    /** A dónde van las facturas nuevas. Las que ya existen siguen en el ambiente con que se crearon. */
+    @ColumnInfo(defaultValue = "PRUEBAS") val ambiente: Ambiente = Ambiente.PRUEBAS,
+    /** Vacía si el local está en la misma dirección que la matriz. */
+    @ColumnInfo(defaultValue = "") val direccionLocal: String = "",
+    /** El número que da la Junta Nacional de Defensa del Artesano. Vacío si no es artesano calificado. */
+    @ColumnInfo(defaultValue = "") val calificacionArtesanal: String = "",
+) {
+    val nombreVisible: String get() = nombreComercial.ifBlank { razonSocial }
+}
 
 @Entity(tableName = "categoria", indices = [Index("nombre", unique = true)])
 data class Categoria(
@@ -66,11 +102,11 @@ data class Producto(
 data class ProductoMenu(val producto: Producto, val categoria: Categoria, val tarifa: TarifaIva)
 
 /** Códigos de la tabla 24 de la ficha técnica del SRI. Hoy se cobra solo con efectivo y transferencia. */
-enum class FormaPago(val texto: String, val codigoSri: String) {
-    EFECTIVO("Efectivo", "01"),
-    TRANSFERENCIA("Transferencia", "20"),
-    DEBITO("Tarjeta de débito", "16"),
-    CREDITO("Tarjeta de crédito", "19"),
+enum class FormaPago(val texto: String, val codigoSri: String, val nombreSri: String) {
+    EFECTIVO("Efectivo", "01", "SIN UTILIZACIÓN DEL SISTEMA FINANCIERO"),
+    TRANSFERENCIA("Transferencia", "20", "OTROS CON UTILIZACIÓN DEL SISTEMA FINANCIERO"),
+    DEBITO("Tarjeta de débito", "16", "TARJETA DE DÉBITO"),
+    CREDITO("Tarjeta de crédito", "19", "TARJETA DE CRÉDITO"),
 }
 
 /** Mismos nombres que docs/Requisitos.MD. */
@@ -96,6 +132,10 @@ data class Venta(
     val estadoFactura: EstadoFactura = EstadoFactura.SIN_FACTURA,
     val anuladaEn: Long? = null,
     val motivoAnulacion: String? = null,
+    /** Null si todavía no se imprime. Desde la segunda vez, la comanda sale como copia. */
+    val comandaImpresaEn: Long? = null,
+    /** En qué ambiente se hizo, aunque no tenga factura. Las anteriores a este dato cuentan como reales, para no borrarlas. */
+    @ColumnInfo(defaultValue = "PRODUCCION") val ambiente: Ambiente = Ambiente.PRODUCCION,
 ) {
     val anulada: Boolean get() = anuladaEn != null
     val cambioCentavos: Long get() = ((recibidoCentavos ?: totalCentavos) - totalCentavos).coerceAtLeast(0)
@@ -123,9 +163,59 @@ data class VentaLinea(
     val totalCentavos: Long get() = precioCentavos * cantidad
 }
 
+/** Se guarda junto con la venta, antes de hablar con el SRI. Cada venta tiene como máximo una. */
+@Entity(
+    tableName = "factura",
+    foreignKeys = [ForeignKey(Venta::class, ["id"], ["ventaId"])],
+    indices = [Index("ambiente", "establecimiento", "puntoEmision", "secuencial", unique = true), Index("identificacion")],
+)
+data class Factura(
+    @PrimaryKey val ventaId: String,
+    val ambiente: Ambiente,
+    val establecimiento: String,
+    val puntoEmision: String,
+    val secuencial: Long,
+    val codigoNumerico: String,
+    val creadaEn: Long,
+    val identificacion: String,
+    val nombre: String,
+    val correo: String,
+    val claveAcceso: String = "",
+    /** El documento firmado, tal como se envió. Vacío mientras no se pueda firmar. */
+    val xml: String = "",
+    /** Por qué no la aceptó el SRI, un motivo por renglón. */
+    val respuesta: String = "",
+    val autorizadaEn: String = "",
+    @ColumnInfo(defaultValue = "IMPRESA") val entrega: Entrega = Entrega.IMPRESA,
+    /** Null si todavía no se imprime. */
+    val impresaEn: Long? = null,
+    /** Null si todavía no se envía al comprador. */
+    val correoEnviadoEn: Long? = null,
+)
+
+/** Lo que se muestra de una factura. No incluye el documento, que pesa demasiado para una lista. */
+data class DatosFactura(
+    val ventaId: String,
+    val ambiente: Ambiente,
+    val establecimiento: String,
+    val puntoEmision: String,
+    val secuencial: Long,
+    val identificacion: String,
+    val nombre: String,
+    val correo: String,
+    val claveAcceso: String,
+    val respuesta: String,
+    val entrega: Entrega,
+    val impresaEn: Long?,
+    val correoEnviadoEn: Long?,
+) {
+    val numero: String get() = "$establecimiento-$puntoEmision-${secuencial.comoSecuencial()}"
+}
+
 data class VentaConLineas(
     @Embedded val venta: Venta,
     @Relation(parentColumn = "id", entityColumn = "ventaId") val lineasSinOrden: List<VentaLinea>,
+    @Relation(entity = Factura::class, parentColumn = "id", entityColumn = "ventaId") val factura: DatosFactura? = null,
 ) {
     val lineas: List<VentaLinea> get() = lineasSinOrden.sortedBy { it.orden }
 }

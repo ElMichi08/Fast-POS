@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- La impresora integrada se usa como un Bluetooth ya vinculado. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+
+    <!-- Solo para enviar las facturas: al SRI y al correo del comprador. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Los datos del negocio no salen de este equipo: ni a la nube de Google ni al pasarse a otro. -->
     <application
         android:name=".FastPosApp"
