@@ -77,6 +77,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -159,8 +161,8 @@ fun Boton(
     Row(
         modifier
             .pulsable(Forma.control, fondo, borde, habilitado, alTocar = alTocar)
-            .defaultMinSize(minHeight = if (grande) 60.dp else 50.dp)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .defaultMinSize(minHeight = if (grande && !Tema.baja) 60.dp else 50.dp)
+            .padding(horizontal = if (Tema.justa) 14.dp else 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -252,7 +254,7 @@ fun Pestanas(pestanas: List<Pestana>, compacta: Boolean, modifier: Modifier = Mo
         pestanas.forEach { p ->
             val color by animateColorAsState(if (p.elegida) c.azul else c.titulo, tween(Movimiento.CORTO), label = "pestana")
             val contenido = @Composable {
-                Text(p.texto, style = if (compacta) Letra.ayuda.copy(fontWeight = FontWeight.SemiBold) else Letra.fuerte, color = color, maxLines = 1)
+                TextoUnaLinea(p.texto, estilo = if (compacta) Letra.ayuda.copy(fontWeight = FontWeight.SemiBold) else Letra.fuerte, color = color)
                 if (p.cantidad != null) Text(p.cantidad.toString(), style = Letra.ayuda, color = if (p.elegida) c.azul else c.texto, maxLines = 1)
             }
             Box(
@@ -290,6 +292,8 @@ fun Campo(
     icono: ImageVector? = null,
     mostrarEtiqueta: Boolean = true,
     estilo: TextStyle = Letra.cuerpo,
+    /** Para contraseñas: muestra puntos en lugar de letras. */
+    oculto: Boolean = false,
     final: (@Composable () -> Unit)? = null,
 ) {
     val c = Tema.colores
@@ -315,6 +319,7 @@ fun Campo(
             textStyle = estilo.copy(color = c.titulo),
             singleLine = true,
             keyboardOptions = teclado,
+            visualTransformation = if (oculto) PasswordVisualTransformation() else VisualTransformation.None,
             interactionSource = fuente,
             cursorBrush = SolidColor(c.azul),
             decorationBox = { interno ->
@@ -353,6 +358,18 @@ fun CampoBusqueda(etiqueta: String, valor: String, alCambiar: (String) -> Unit, 
             { BotonIcono(Iconos.cerrar, "Borrar la búsqueda", { alCambiar("") }, color = Tema.colores.texto, tamano = 44.dp) }
         },
     )
+}
+
+/** Texto de una línea que se achica si no cabe, en vez de partirse o cortarse. */
+@Composable
+fun TextoUnaLinea(texto: String, modifier: Modifier = Modifier, estilo: TextStyle = Letra.cuerpo, color: Color = Tema.colores.titulo) {
+    val tamano = if (Tema.justa) TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = estilo.fontSize, stepSize = 0.5.sp) else null
+    Text(texto, modifier, style = estilo, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, autoSize = tamano)
+}
+
+@Composable
+fun TituloPantalla(texto: String, modifier: Modifier = Modifier) {
+    TextoUnaLinea(texto, modifier.semantics { heading() }, if (Tema.baja) Letra.seccion else Letra.pantalla)
 }
 
 /** El importe sube al crecer y baja al disminuir, para que se note qué cambió. */
@@ -434,7 +451,9 @@ fun Dialogo(
         var visible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { visible = true }
         val entrada by animateFloatAsState(if (visible) 1f else 0f, tween(280, easing = Movimiento.salida), label = "dialogo")
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp), Alignment.Center) {
+        val apretado = Tema.baja || Tema.justa
+        val lado = if (apretado) 16.dp else 24.dp
+        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(if (apretado) 8.dp else 16.dp), Alignment.Center) {
             Column(
                 Modifier
                     .graphicsLayer {
@@ -448,17 +467,17 @@ fun Dialogo(
                     .clip(Forma.tarjeta)
                     .background(c.tarjeta),
             ) {
-                Row(Modifier.padding(start = 24.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(titulo, Modifier.weight(1f).semantics { heading() }, style = Letra.pantalla)
+                Row(Modifier.padding(start = lado, end = if (apretado) 8.dp else 12.dp, top = if (apretado) 8.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TituloPantalla(titulo, Modifier.weight(1f))
                     BotonIcono(Iconos.cerrar, "Cerrar", alCerrar, fondo = c.relleno)
                 }
                 cabecera?.invoke()
                 Column(
-                    Modifier.weight(1f, fill = altoFijo).verticalScroll(desplazamiento).padding(horizontal = 24.dp, vertical = 14.dp),
+                    Modifier.weight(1f, fill = altoFijo).verticalScroll(desplazamiento).padding(horizontal = lado, vertical = if (Tema.baja) 6.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     content = contenido,
                 )
-                Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 22.dp, top = 6.dp), Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(start = lado, end = lado, bottom = if (Tema.baja) 10.dp else if (apretado) 16.dp else 22.dp, top = 6.dp), Arrangement.spacedBy(10.dp)) {
                     if (fallo != null) {
                         Row(
                             Modifier
@@ -481,12 +500,14 @@ fun Dialogo(
 fun EstadoVacio(icono: ImageVector, titulo: String, texto: String, modifier: Modifier = Modifier, acciones: @Composable () -> Unit = {}) {
     val c = Tema.colores
     Column(
-        modifier.fillMaxWidth().padding(24.dp),
+        modifier.fillMaxWidth().padding(if (Tema.baja) 14.dp else 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(64.dp).clip(Forma.pildora).background(c.azulClaro), Alignment.Center) {
-            Icon(icono, null, Modifier.size(30.dp), tint = c.azul)
+        if (!Tema.baja) {
+            Box(Modifier.size(64.dp).clip(Forma.pildora).background(c.azulClaro), Alignment.Center) {
+                Icon(icono, null, Modifier.size(30.dp), tint = c.azul)
+            }
         }
         Text(titulo, style = Letra.seccion, textAlign = TextAlign.Center)
         Text(texto, Modifier.widthIn(max = 420.dp), color = c.texto, textAlign = TextAlign.Center)
@@ -494,7 +515,7 @@ fun EstadoVacio(icono: ImageVector, titulo: String, texto: String, modifier: Mod
     }
 }
 
-/** Solo interfaz por ahora: avisa que falta la impresora para que nadie crea que se imprimió. */
+/** El motivo del fallo queda junto al botón para reintentar sin buscarlo. */
 @Composable
 fun BotonImprimir(texto: String, modifier: Modifier = Modifier) {
     var avisado by remember { mutableStateOf(false) }

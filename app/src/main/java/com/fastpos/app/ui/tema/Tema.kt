@@ -13,9 +13,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -84,6 +86,17 @@ object Tema {
         @Composable @ReadOnlyComposable get() = LocalLigero.current
     val colores: Colores
         @Composable @ReadOnlyComposable get() = LocalColores.current
+
+    val alto: Dp
+        @Composable @ReadOnlyComposable get() = LocalConfiguration.current.screenHeightDp.dp
+
+    /** Teléfono acostado o equipo de mano muy corto: se aprieta todo para que las acciones queden a la vista. */
+    val baja: Boolean
+        @Composable @ReadOnlyComposable get() = alto < 520.dp
+
+    /** Pantalla angosta o letra del sistema agrandada: un texto de una línea puede no caber. */
+    val justa: Boolean
+        @Composable @ReadOnlyComposable get() = LocalConfiguration.current.run { screenWidthDp < 400 || fontScale > 1.15f }
 }
 
 object Letra {

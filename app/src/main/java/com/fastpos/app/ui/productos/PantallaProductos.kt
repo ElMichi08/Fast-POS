@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,9 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,7 +43,6 @@ import com.fastpos.app.dominio.comoDinero
 import com.fastpos.app.dominio.comoPorcentaje
 import com.fastpos.app.ui.PosViewModel
 import com.fastpos.app.ui.componentes.Boton
-import com.fastpos.app.ui.componentes.BotonIcono
 import com.fastpos.app.ui.componentes.Dibujo
 import com.fastpos.app.ui.componentes.EstadoVacio
 import com.fastpos.app.ui.componentes.FiltrosCatalogo
@@ -50,6 +52,7 @@ import com.fastpos.app.ui.componentes.Pestana
 import com.fastpos.app.ui.componentes.Pestanas
 import com.fastpos.app.ui.componentes.SinResultados
 import com.fastpos.app.ui.componentes.TipoBoton
+import com.fastpos.app.ui.componentes.TituloPantalla
 import com.fastpos.app.ui.componentes.pulsable
 import com.fastpos.app.ui.tema.Forma
 import com.fastpos.app.ui.tema.Letra
@@ -80,19 +83,15 @@ fun PantallaProductos(vm: PosViewModel, menu: Menu, compacta: Boolean) {
     val inactivos = menu.productos.count { !it.producto.activo }
 
     Column(Modifier.fillMaxSize().padding(top = margen)) {
+        // En una tableta pequeña el menú lateral ya quita ancho: los botones se abrevian antes que el título.
+        val breve = LocalConfiguration.current.screenWidthDp < 760
         Row(Modifier.padding(horizontal = margen), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Productos", Modifier.semantics { heading() }, style = Letra.pantalla)
-            }
+            TituloPantalla("Productos", Modifier.weight(1f))
             if (menu.productos.isNotEmpty()) {
-                if (!enCategorias) {
-                    if (compacta) BotonIcono(Iconos.importar, "Importar desde Excel", { if (!importando) importar() }, fondo = c.relleno)
-                    else Boton(if (importando) "Cargando…" else "Importar", importar, tipo = TipoBoton.SECUNDARIO, icono = Iconos.importar, habilitado = !importando)
-                }
                 if (enCategorias) {
-                    Boton(if (compacta) "Nueva" else "Nueva categoría", { abrirCategoria(NUEVO) }, icono = Iconos.mas)
+                    Boton(if (breve) "Nueva" else "Nueva categoría", { abrirCategoria(NUEVO) }, icono = Iconos.mas)
                 } else {
-                    Boton(if (compacta) "Nuevo" else "Nuevo producto", { editando = NUEVO }, icono = Iconos.mas)
+                    Boton(if (breve) "Nuevo" else "Nuevo producto", { editando = NUEVO }, icono = Iconos.mas)
                 }
             }
         }
@@ -102,6 +101,7 @@ fun PantallaProductos(vm: PosViewModel, menu: Menu, compacta: Boolean) {
                 EstadoVacio(
                     Iconos.productos, "Carga tu menú",
                     "Importa la planilla de Excel de tu sistema anterior o crea los productos uno por uno. Se guardan en este equipo.",
+                    Modifier.verticalScroll(rememberScrollState()),
                 ) {
                     Boton(if (importando) "Cargando…" else "Importar desde Excel", importar, icono = Iconos.importar, habilitado = !importando)
                     Boton("Crear el primer producto", { editando = NUEVO }, tipo = TipoBoton.SECUNDARIO)
@@ -121,7 +121,7 @@ fun PantallaProductos(vm: PosViewModel, menu: Menu, compacta: Boolean) {
                     Pestana("Desactivados", inactivos, !enCategorias && !buscador.activos) { verProductos(false) },
                     Pestana("Categorías", menu.categorias.size, enCategorias) { enCategorias = true },
                 ),
-                compacta, Modifier.padding(horizontal = margen, vertical = 14.dp),
+                compacta, Modifier.padding(horizontal = margen, vertical = if (Tema.baja) 8.dp else 14.dp),
             )
             if (enCategorias) ListaCategorias(menu, margen, { abrirCategoria(it.id) }, { abrirCategoria(NUEVO, it) })
             else resultado?.let { r ->
@@ -148,6 +148,7 @@ fun PantallaProductos(vm: PosViewModel, menu: Menu, compacta: Boolean) {
                         Iconos.productos,
                         if (r.activos) "No hay productos a la venta" else "No hay productos desactivados",
                         if (r.activos) "Reactiva uno o crea uno nuevo." else "Los que desactives aparecerán aquí y podrás reactivarlos.",
+                        Modifier.verticalScroll(rememberScrollState()),
                     )
                 }
             }
@@ -176,8 +177,8 @@ private fun FilaProducto(item: ProductoMenu, ivaPorProducto: Boolean, compacta: 
             .fillMaxWidth()
             .pulsable(Forma.tarjeta, c.tarjeta, BorderStroke(1.dp, c.borde), hundir = 0.99f, alTocar = alEditar)
             .heightIn(min = 72.dp)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = if (compacta) 12.dp else 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compacta) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Dibujo(p.dibujo, Modifier.alpha(if (p.activo) 1f else .45f), 40.dp)
@@ -195,10 +196,10 @@ private fun FilaProducto(item: ProductoMenu, ivaPorProducto: Boolean, compacta: 
                     .semantics { contentDescription = if (p.activo) "Desactivar ${p.nombre}" else "Reactivar ${p.nombre}" }
                     .pulsable(Forma.control, c.tarjeta, BorderStroke(1.5.dp, if (p.activo) c.bordeCampo else c.verde), alTocar = alCambiarEstado)
                     .heightIn(min = 48.dp)
-                    .widthIn(min = 112.dp)
-                    .padding(horizontal = 12.dp),
+                    .widthIn(min = if (compacta) 92.dp else 112.dp)
+                    .padding(horizontal = if (compacta) 10.dp else 12.dp),
                 Alignment.Center,
-            ) { Text(if (p.activo) "Desactivar" else "Reactivar", style = Letra.fuerte, color = if (p.activo) c.titulo else c.verde) }
+            ) { Text(if (p.activo) "Desactivar" else "Reactivar", style = if (compacta) Letra.ayuda.copy(fontWeight = FontWeight.SemiBold) else Letra.fuerte, color = if (p.activo) c.titulo else c.verde) }
         }
         if (compacta) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
