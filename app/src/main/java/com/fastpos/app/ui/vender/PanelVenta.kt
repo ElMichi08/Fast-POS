@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -126,8 +129,11 @@ private fun VentaActual(vm: PosViewModel, carrito: Carrito, alAnotar: (Long) -> 
     val cuantas = carrito.lineas.size
     LaunchedEffect(cuantas) { if (cuantas > 0) lista.animateScrollToItem(cuantas - 1) }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Con poco alto, al escribir una cantidad el teclado no dejaría ver la línea: se le cede todo el espacio.
+    val soloLista = Tema.baja && !carrito.vacio && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = if (soloLista) 4.dp else 14.dp)) {
+        if (!soloLista) Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Venta actual", Modifier.weight(1f).semantics { heading() }, style = Letra.seccion)
             if (!carrito.vacio) {
                 Row(
@@ -167,6 +173,7 @@ private fun VentaActual(vm: PosViewModel, carrito: Carrito, alAnotar: (Long) -> 
             }
         }
 
+        if (soloLista) return@Column
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Total", style = Letra.fuerte)

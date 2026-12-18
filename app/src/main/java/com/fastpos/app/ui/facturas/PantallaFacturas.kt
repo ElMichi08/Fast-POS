@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +67,7 @@ import com.fastpos.app.ui.componentes.Paginas
 import com.fastpos.app.ui.componentes.Pestana
 import com.fastpos.app.ui.componentes.Pestanas
 import com.fastpos.app.ui.componentes.Recibo
+import com.fastpos.app.ui.componentes.TextoUnaLinea
 import com.fastpos.app.ui.componentes.TipoBoton
 import com.fastpos.app.ui.componentes.TituloPantalla
 import com.fastpos.app.ui.componentes.comoDia
@@ -110,7 +112,7 @@ fun PantallaFacturas(vm: PosViewModel, compacta: Boolean) {
                             vm::irAPaginaFacturas, vm::mostrarPorPagina,
                         )
                     }
-                    ListaFacturas(vm, historial, hayFacturas, margen, elegida?.venta?.id.takeIf { conPanel }, Modifier.weight(1f), paginas.takeUnless { fijas }) { abiertaId = it }
+                    ListaFacturas(vm, historial, hayFacturas, margen, elegida?.venta?.id.takeIf { conPanel }, compacta, Modifier.weight(1f), paginas.takeUnless { fijas }) { abiertaId = it }
                     if (fijas && historial.total > 0) paginas()
                 }
                 if (conPanel && hayFacturas) PanelFactura(vm, elegida, Modifier.width(ANCHO_DETALLE + margen).padding(end = margen, bottom = margen))
@@ -126,7 +128,7 @@ fun PantallaFacturas(vm: PosViewModel, compacta: Boolean) {
 
 @Composable
 private fun ListaFacturas(
-    vm: PosViewModel, historial: HistorialFacturas, hayFacturas: Boolean, margen: Dp, elegidaId: String?,
+    vm: PosViewModel, historial: HistorialFacturas, hayFacturas: Boolean, margen: Dp, elegidaId: String?, compacta: Boolean,
     modifier: Modifier, alFinal: (@Composable () -> Unit)?, alElegir: (String) -> Unit,
 ) {
     val lista = historial.facturas
@@ -169,7 +171,7 @@ private fun ListaFacturas(
                 )
             }
             items(facturas, key = { it.venta.id }) { v ->
-                FilaFactura(v, v.venta.id == elegidaId, Modifier.padding(horizontal = margen)) { alElegir(v.venta.id) }
+                FilaFactura(v, v.venta.id == elegidaId, compacta, Modifier.padding(horizontal = margen)) { alElegir(v.venta.id) }
             }
         }
         if (alFinal != null && historial.total > 0) item("paginas") { alFinal() }
@@ -192,7 +194,7 @@ private fun FiltroFacturas.color(): Color? = when (this) {
 }
 
 @Composable
-private fun FilaFactura(v: VentaConLineas, elegida: Boolean, modifier: Modifier, alTocar: () -> Unit) {
+private fun FilaFactura(v: VentaConLineas, elegida: Boolean, compacta: Boolean, modifier: Modifier, alTocar: () -> Unit) {
     val factura = v.factura ?: return
     val c = Tema.colores
     Row(
@@ -210,8 +212,12 @@ private fun FilaFactura(v: VentaConLineas, elegida: Boolean, modifier: Modifier,
     ) {
         Column(Modifier.weight(1f)) {
             Text(factura.nombre, style = Letra.fuerte, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val prueba = "Prueba".takeIf { factura.ambiente == Ambiente.PRUEBAS }
+            val hora = v.venta.creadaEn.comoHora()
+            // En un equipo de mano el número ocupa todo el renglón: cortado no serviría para buscarla.
+            if (compacta) TextoUnaLinea(factura.numero, estilo = Letra.ayuda, color = c.texto)
             Text(
-                listOfNotNull("Prueba".takeIf { factura.ambiente == Ambiente.PRUEBAS }, factura.numero, v.venta.creadaEn.comoHora()).joinToString(" · "),
+                (if (compacta) listOfNotNull(hora, prueba) else listOfNotNull(prueba, factura.numero, hora)).joinToString(" · "),
                 style = Letra.ayuda, color = c.texto, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -268,14 +274,28 @@ private fun AccionesFactura(vm: PosViewModel, v: VentaConLineas) {
         } else if (factura.correo.isBlank()) {
             Text("El cliente no dejó un correo: solo se puede imprimir.", style = Letra.ayuda, color = c.texto)
         }
-        Boton(
-            if (entrega.imprimiendo) "Imprimiendo…" else if (factura.impresaEn == null) "Imprimir factura" else "Imprimir otra vez",
-            { vm.imprimirFactura(factura.ventaId) }, Modifier.fillMaxWidth(), habilitado = autorizada && !entrega.imprimiendo, icono = Iconos.imprimir,
-        )
-        Boton(
-            if (entrega.enviando) "Enviando correo…" else if (factura.correoEnviadoEn == null) "Enviar por correo" else "Enviar correo otra vez",
-            { vm.enviarPorCorreo(factura.ventaId) }, Modifier.fillMaxWidth(), TipoBoton.SECUNDARIO,
-            habilitado = autorizada && factura.correo.isNotBlank() && !entrega.enviando, icono = Iconos.correo,
-        )
+        val imprimir = @Composable { m: Modifier ->
+            Boton(
+                if (entrega.imprimiendo) "Imprimiendo…" else if (factura.impresaEn == null) "Imprimir factura" else "Imprimir otra vez",
+                { vm.imprimirFactura(factura.ventaId) }, m, habilitado = autorizada && !entrega.imprimiendo, icono = Iconos.imprimir,
+            )
+        }
+        val enviar = @Composable { m: Modifier ->
+            Boton(
+                if (entrega.enviando) "Enviando correo…" else if (factura.correoEnviadoEn == null) "Enviar por correo" else "Enviar correo otra vez",
+                { vm.enviarPorCorreo(factura.ventaId) }, m, TipoBoton.SECUNDARIO,
+                habilitado = autorizada && factura.correo.isNotBlank() && !entrega.enviando, icono = Iconos.correo,
+            )
+        }
+        // Teléfono acostado: uno al lado del otro, para que quede alto para la factura.
+        if (Tema.baja && LocalConfiguration.current.screenWidthDp >= 560) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                imprimir(Modifier.weight(1f))
+                enviar(Modifier.weight(1f))
+            }
+        } else {
+            imprimir(Modifier.fillMaxWidth())
+            enviar(Modifier.fillMaxWidth())
+        }
     }
 }

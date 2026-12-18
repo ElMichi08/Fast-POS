@@ -56,11 +56,11 @@ internal fun PreguntaFactura(
         Modifier
             .fillMaxWidth().clip(Forma.tarjeta).background(c.relleno).border(1.dp, c.borde, Forma.tarjeta)
             .animateContentSize(tween(Movimiento.CORTO))
-            .padding(horizontal = if (corto) 8.dp else 14.dp, vertical = if (corto) 4.dp else 10.dp),
+            .padding(horizontal = if (corto) 8.dp else 14.dp, vertical = if (Tema.baja) 0.dp else if (corto) 2.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Iconos.ventas, null, Modifier.size(22.dp), tint = c.azul)
+            if (!corto) Icon(Iconos.ventas, null, Modifier.size(22.dp), tint = c.azul)
             Text("¿Con factura?", Modifier.weight(1f), style = Letra.fuerte, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Ficha("No", !facturar, { alElegir(false) })
             Ficha("Sí", facturar, { alElegir(true) })

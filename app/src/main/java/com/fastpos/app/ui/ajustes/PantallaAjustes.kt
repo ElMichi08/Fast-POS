@@ -98,7 +98,7 @@ fun PantallaAjustes(vm: PosViewModel, menu: Menu, oscuro: Boolean, compacta: Boo
 internal fun Seccion(icono: ImageVector, titulo: String, texto: String, contenido: @Composable ColumnScope.() -> Unit) {
     val c = Tema.colores
     Column(
-        Modifier.fillMaxWidth().clip(Forma.tarjeta).background(c.tarjeta).border(1.dp, c.borde, Forma.tarjeta).padding(20.dp),
+        Modifier.fillMaxWidth().clip(Forma.tarjeta).background(c.tarjeta).border(1.dp, c.borde, Forma.tarjeta).padding(if (Tema.justa) 14.dp else 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -221,8 +221,8 @@ private fun SeccionEquipo(vm: PosViewModel, menu: Menu, oscuro: Boolean, compact
     val contexto = LocalContext.current
     val version = remember { contexto.packageManager.getPackageInfo(contexto.packageName, 0).versionName.orEmpty() }
     Seccion(Iconos.productos, "Este equipo", "Tus productos y ventas se guardan solo aquí") {
-        // En tableta, el modo oscuro ya está en el menú lateral.
-        if (compacta) FilaInterruptor("Modo oscuro", "Cansa menos la vista con poca luz", oscuro) { vm.alternarTema() }
+        // En tableta, el modo oscuro ya está en el menú lateral. Con poco alto no cabe allí.
+        if (compacta || Tema.baja) FilaInterruptor("Modo oscuro", "Cansa menos la vista con poca luz", oscuro) { vm.alternarTema() }
         FilaInterruptor("Menos animaciones", "Más agilidad en equipos lentos o con poca memoria", Tema.ligero, vm::usarLigero)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Dato("Productos a la venta", menu.activos.size.toString())

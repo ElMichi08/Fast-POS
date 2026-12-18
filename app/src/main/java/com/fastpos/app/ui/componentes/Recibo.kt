@@ -149,8 +149,9 @@ fun Recibo(venta: VentaConLineas, modifier: Modifier = Modifier, celebrar: Boole
 
 @Composable
 internal fun Dato(nombre: String, valor: String) {
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        Text(nombre, color = Tema.colores.texto)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        // Si no caben juntos se parte el nombre, nunca el valor.
+        Text(nombre, Modifier.weight(1f), color = Tema.colores.texto)
         Text(valor, style = Letra.fuerte)
     }
 }

@@ -56,6 +56,7 @@ abstract class CobroALaVista {
         app.waitForIdle()
         (listOf("00") + (0..9).map { "$it" }).forEach { seVeCompleto(it, app.onNodeWithContentDescription("Tecla $it")) }
         seVeCompleto("Borrar", app.onNodeWithContentDescription("Borrar una cifra"))
+        seVeCompleto("¿Con factura?", app.onNodeWithText("¿Con factura?"))
         seVeCompleto("Confirmar cobro", app.onNodeWithText("Confirmar cobro"))
     }
 }

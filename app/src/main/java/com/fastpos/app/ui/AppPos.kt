@@ -159,6 +159,7 @@ private fun MenuLateral(actual: Seccion, sinFacturar: Boolean, oscuro: Boolean, 
                 Seccion.entries.forEach { s -> BotonSeccion(s, s == actual, sinFacturar, Modifier.fillMaxWidth().height(alto)) { alElegir(s) } }
             }
         }
+        if (Tema.baja) return@Column
         Spacer(Modifier.weight(1f))
         BotonIcono(if (oscuro) Iconos.sol else Iconos.luna, if (oscuro) "Usar modo claro" else "Usar modo oscuro", alCambiarTema, color = c.texto)
     }

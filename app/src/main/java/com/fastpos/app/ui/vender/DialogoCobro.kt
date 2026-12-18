@@ -191,7 +191,7 @@ fun DialogoCobro(vm: PosViewModel, cobro: Cobro, total: Long) {
                     derecha(Modifier.weight(1f))
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(if (corto) 8.dp else 12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (corto) 6.dp else 12.dp)) {
                     resumen(Modifier)
                     derecha(Modifier.fillMaxWidth())
                 }
@@ -206,16 +206,16 @@ private enum class Lado { TECLADO, TRANSFERENCIA, FACTURA }
 private fun Resumen(
     total: Long, pago: FormaPago, recibido: Long, ancho: Boolean, corto: Boolean, alElegir: (FormaPago) -> Unit, modifier: Modifier, factura: @Composable () -> Unit,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (corto) 8.dp else if (ancho) 18.dp else 12.dp)) {
-        SelectorPago(pago, ancho && !corto, alElegir)
-        MiniRecibo(total, pago, recibido, corto, ajustar = puedeFaltarEspacio(ancho))
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (corto) 6.dp else if (ancho) 18.dp else 12.dp)) {
+        SelectorPago(pago, ancho && !corto, corto, alElegir)
+        if (!corto) MiniRecibo(total, pago, recibido, ajustar = puedeFaltarEspacio(ancho)) else if (pago == FormaPago.EFECTIVO) CuentaCorta(total, recibido)
         factura()
     }
 }
 
 /** Una sola pieza con dos mitades: el fondo se desliza hasta la elegida. */
 @Composable
-private fun SelectorPago(pago: FormaPago, ancho: Boolean, alElegir: (FormaPago) -> Unit) {
+private fun SelectorPago(pago: FormaPago, ancho: Boolean, corto: Boolean, alElegir: (FormaPago) -> Unit) {
     val c = Tema.colores
     BoxWithConstraints(Modifier.fillMaxWidth().clip(Forma.tarjeta).background(c.relleno).border(1.dp, c.borde, Forma.tarjeta).padding(4.dp)) {
         val mitad = maxWidth / 2
@@ -225,21 +225,21 @@ private fun SelectorPago(pago: FormaPago, ancho: Boolean, alElegir: (FormaPago) 
                 .width(mitad).fillMaxHeight().clip(Forma.chica).background(c.tarjeta).border(2.dp, c.azul, Forma.chica),
         )
         Row {
-            MitadPago(FormaPago.EFECTIVO, Iconos.efectivo, c.verde, pago, ancho, Modifier.weight(1f), alElegir)
-            MitadPago(FormaPago.TRANSFERENCIA, Iconos.transferencia, c.morado, pago, ancho, Modifier.weight(1f), alElegir)
+            MitadPago(FormaPago.EFECTIVO, Iconos.efectivo, c.verde, pago, ancho, corto, Modifier.weight(1f), alElegir)
+            MitadPago(FormaPago.TRANSFERENCIA, Iconos.transferencia, c.morado, pago, ancho, corto, Modifier.weight(1f), alElegir)
         }
     }
 }
 
 @Composable
-private fun MitadPago(cual: FormaPago, icono: ImageVector, colorIcono: Color, actual: FormaPago, ancho: Boolean, modifier: Modifier, alElegir: (FormaPago) -> Unit) {
+private fun MitadPago(cual: FormaPago, icono: ImageVector, colorIcono: Color, actual: FormaPago, ancho: Boolean, corto: Boolean, modifier: Modifier, alElegir: (FormaPago) -> Unit) {
     val c = Tema.colores
     val elegida = cual == actual
     Row(
         modifier
             .semantics { selected = elegida }
             .pulsable(Forma.chica, Color.Transparent, rol = Role.RadioButton) { alElegir(cual) }
-            .heightIn(min = if (Tema.baja) 40.dp else if (ancho) 54.dp else 48.dp)
+            .heightIn(min = if (Tema.baja) 40.dp else if (corto) 44.dp else if (ancho) 54.dp else 48.dp)
             .padding(horizontal = 4.dp),
         Arrangement.spacedBy(if (ancho) 10.dp else 6.dp, Alignment.CenterHorizontally),
         Alignment.CenterVertically,
@@ -258,7 +258,7 @@ private fun puedeFaltarEspacio(ancho: Boolean) = !ancho || LocalDensity.current.
 
 /** La cuenta como saldrá en el papel: total, lo que entrega el cliente y lo que se le devuelve. */
 @Composable
-private fun MiniRecibo(total: Long, pago: FormaPago, recibido: Long, corto: Boolean, ajustar: Boolean) {
+private fun MiniRecibo(total: Long, pago: FormaPago, recibido: Long, ajustar: Boolean) {
     val c = Tema.colores
     Column(
         Modifier
@@ -267,21 +267,18 @@ private fun MiniRecibo(total: Long, pago: FormaPago, recibido: Long, corto: Bool
             .background(c.papel)
             .border(1.dp, c.punteado, PapelCortado)
             .animateContentSize(tween(Movimiento.CORTO))
-            .padding(start = if (corto) 8.dp else 16.dp, end = if (corto) 8.dp else 16.dp, top = if (corto) 8.dp else 14.dp, bottom = if (corto) 16.dp else 22.dp),
-        verticalArrangement = Arrangement.spacedBy(if (corto) 6.dp else 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // En corto el total ya está en el título.
-        if (!corto) {
-            Renglon("Total", total, Letra.total, ajustar)
-            Corte()
-        }
+        Renglon("Total", total, Letra.total, ajustar)
+        Corte()
         if (pago == FormaPago.EFECTIVO) {
             // Resaltado: es el valor que cambia con el teclado.
-            Renglon("Recibido", recibido, Letra.seccion, ajustar, c.azul, Modifier.clip(Forma.chica).background(c.azulClaro).padding(horizontal = 10.dp, vertical = if (corto) 5.dp else 8.dp))
+            Renglon("Recibido", recibido, Letra.seccion, ajustar, c.azul, Modifier.clip(Forma.chica).background(c.azulClaro).padding(horizontal = 10.dp, vertical = 8.dp))
             val falta = recibido < total
             Renglon(
-                if (falta) "Faltan" else "Cambio", abs(recibido - total), if (corto) Letra.seccion else Letra.total, ajustar, if (falta) c.error else c.verde,
-                Modifier.padding(horizontal = if (corto) 10.dp else 0.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                if (falta) "Faltan" else "Cambio", abs(recibido - total), Letra.total, ajustar, if (falta) c.error else c.verde,
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         } else {
             Text("Por transferencia, sin cambio", style = Letra.ayuda, color = c.texto)
@@ -289,13 +286,34 @@ private fun MiniRecibo(total: Long, pago: FormaPago, recibido: Long, corto: Bool
     }
 }
 
+/** Lo mismo en una sola fila, para equipos de mano. El total ya está en el título. */
 @Composable
-private fun Renglon(nombre: String, centavos: Long, estilo: TextStyle, ajustar: Boolean, color: Color = Tema.colores.titulo, modifier: Modifier = Modifier) {
+private fun CuentaCorta(total: Long, recibido: Long) {
+    val c = Tema.colores
+    val falta = recibido < total
+    val celda = Modifier.heightIn(min = if (Tema.baja) 36.dp else 40.dp).padding(horizontal = 8.dp)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.weight(1f).clip(Forma.chica).background(c.azulClaro)) {
+            Renglon("Recibido", recibido, Letra.precio, true, c.azul, celda, Letra.ayuda)
+        }
+        Box(Modifier.weight(1f).clip(Forma.chica).background(if (falta) c.errorClaro else c.verdeClaro)) {
+            Renglon(
+                if (falta) "Faltan" else "Cambio", abs(recibido - total), Letra.precio, true, if (falta) c.error else c.verde,
+                celda.semantics { liveRegion = LiveRegionMode.Polite }, Letra.ayuda,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Renglon(
+    nombre: String, centavos: Long, estilo: TextStyle, ajustar: Boolean, color: Color = Tema.colores.titulo, modifier: Modifier = Modifier, estiloNombre: TextStyle = Letra.fuerte,
+) {
     Row(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) { },
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        Arrangement.spacedBy(if (estiloNombre == Letra.fuerte) 12.dp else 6.dp), Alignment.CenterVertically,
     ) {
-        Text(nombre, style = Letra.fuerte, color = color, maxLines = 1)
+        Text(nombre, style = estiloNombre, color = color, maxLines = 1)
         CifraAnimada(centavos, estilo.copy(textAlign = TextAlign.End, fontFeatureSettings = "tnum"), Modifier.weight(1f), color, ajustar)
     }
 }

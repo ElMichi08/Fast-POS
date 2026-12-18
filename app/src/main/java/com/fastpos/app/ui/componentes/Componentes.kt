@@ -197,11 +197,11 @@ fun Ficha(texto: String, elegida: Boolean, alTocar: () -> Unit, modifier: Modifi
                 Forma.pildora, if (elegida) c.accion else c.tarjeta,
                 BorderStroke(1.dp, if (elegida) c.accion else c.borde), rol = Role.Tab, alTocar = alTocar,
             )
-            .heightIn(min = 46.dp)
-            .padding(horizontal = 18.dp),
+            .defaultMinSize(minWidth = 46.dp, minHeight = 46.dp)
+            .padding(horizontal = if (Tema.justa) 10.dp else 18.dp),
         Alignment.Center,
     ) {
-        Text(texto, style = Letra.cuerpo.copy(fontWeight = FontWeight.Medium), color = color, maxLines = 1)
+        TextoUnaLinea(texto, estilo = Letra.cuerpo.copy(fontWeight = FontWeight.Medium), color = color)
     }
 }
 
