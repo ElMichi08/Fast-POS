@@ -31,10 +31,13 @@ import com.fastpos.app.datos.FiltroVentas
 import com.fastpos.app.datos.FormaPago
 import com.fastpos.app.datos.Menu
 import com.fastpos.app.datos.ModoIva
+import com.fastpos.app.datos.PlanillaClientes
+import com.fastpos.app.datos.PlanillaDeClientes
 import com.fastpos.app.datos.PlanillaInvalida
 import com.fastpos.app.datos.PlanillaProductos
 import com.fastpos.app.datos.Producto
 import com.fastpos.app.datos.ProductoMenu
+import com.fastpos.app.datos.ResultadoClientes
 import com.fastpos.app.datos.ResultadoImportacion
 import com.fastpos.app.datos.ResumenPruebas
 import com.fastpos.app.datos.ResumenVentas
@@ -46,6 +49,7 @@ import com.fastpos.app.factura.Comprador
 import com.fastpos.app.factura.Entrega
 import com.fastpos.app.factura.Facturador
 import com.fastpos.app.factura.identificacionValida
+import com.fastpos.app.factura.sinDatosAjenos
 import com.fastpos.app.firma.AlmacenFirma
 import com.fastpos.app.firma.ClaveDeAmbiente
 import com.fastpos.app.firma.DatosFirma
@@ -63,6 +67,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -369,6 +374,7 @@ class PosViewModel(private val app: Application, estado: SavedStateHandle) : And
     fun abrirCobro() {
         revisarFirma()
         revisarCuentaCorreo()
+        llenadoSolo = null
         _cobro.value = Cobro()
     }
 
@@ -376,15 +382,27 @@ class PosViewModel(private val app: Application, estado: SavedStateHandle) : And
 
     fun elegirEntrega(entrega: Entrega) = _cobro.update { it?.copy(entrega = entrega) }
 
-    /** Si esa persona ya pidió factura, sus datos se completan solos. */
+    /** Lo que la app completó por su cuenta en este cobro. Lo escrito a mano nunca se borra. */
+    private var llenadoSolo: Comprador? = null
+
+    /**
+     * Con la cédula o el RUC de alguien guardado, su nombre y su correo se completan solos.
+     * Si se corrige el número, lo que la app había completado se quita: era de otra persona.
+     */
     fun ponerComprador(comprador: Comprador) {
         val antes = _cobro.value?.comprador?.identificacion
-        _cobro.update { it?.copy(comprador = comprador) }
         val numero = comprador.identificacion
-        if (numero == antes || comprador.nombre.isNotBlank() || !identificacionValida(numero)) return
+        val actual = sinDatosAjenos(comprador, antes, llenadoSolo)
+        if (actual != comprador) llenadoSolo = null
+        _cobro.update { it?.copy(comprador = actual) }
+        if (numero == antes || actual.nombre.isNotBlank() || !identificacionValida(numero)) return
         viewModelScope.launch {
-            val previo = repo.compradorPrevio(numero) ?: return@launch
-            _cobro.update { if (it?.comprador?.identificacion == numero && it.comprador.nombre.isBlank()) it.copy(comprador = previo) else it }
+            val guardado = repo.cliente(numero) ?: return@launch
+            _cobro.update {
+                if (it?.comprador?.identificacion != numero || it.comprador.nombre.isNotBlank()) return@update it
+                llenadoSolo = guardado
+                it.copy(comprador = guardado)
+            }
         }
     }
 
@@ -487,6 +505,45 @@ class PosViewModel(private val app: Application, estado: SavedStateHandle) : And
             _importando.value = false
         }
     }
+
+    val cantidadClientes: StateFlow<Int> = repo.cantidadClientes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    private val _importandoClientes = MutableStateFlow(false)
+    val importandoClientes = _importandoClientes.asStateFlow()
+
+    /** Carga de una sola vez los clientes del sistema anterior. Lo que ya está en la app no se pisa. */
+    fun importarClientes(uri: Uri) {
+        if (!_importandoClientes.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            intentar("No se pudo leer el archivo.") {
+                try {
+                    val planilla = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(uri)?.use(PlanillaClientes::leer) }
+                        ?: throw PlanillaInvalida("No se pudo abrir el archivo.")
+                    val r = turno.withLock { withContext(Dispatchers.Default) { repo.importarClientes(planilla.clientes) } }
+                    avisar(r.resumen(planilla), error = r.nuevos == 0 && r.conCorreo == 0)
+                } catch (e: PlanillaInvalida) {
+                    avisar(e.message.orEmpty(), error = true)
+                } catch (_: OutOfMemoryError) {
+                    avisar("La planilla es demasiado grande para este equipo.", error = true)
+                }
+            }
+            _importandoClientes.value = false
+        }
+    }
+
+    private fun ResultadoClientes.resumen(p: PlanillaDeClientes): String = listOfNotNull(
+        when (nuevos) {
+            0 -> "No se agregaron clientes nuevos."
+            1 -> "1 cliente agregado."
+            else -> "${nuevos.conMiles()} clientes agregados."
+        },
+        "Ya estaban: ${yaEstaban.conMiles()}, con sus datos de factura.".takeIf { yaEstaban > 0 },
+        "Se completó el correo de $conCorreo.".takeIf { conCorreo > 0 },
+        "Filas sin nombre o con una cédula o RUC no válido: ${p.invalidas}.".takeIf { p.invalidas > 0 },
+        "Correos que no se entienden, no cargados: ${p.correosQuitados}.".takeIf { p.correosQuitados > 0 },
+    ).joinToString(" ")
+
+    private fun Int.conMiles(): String = "%,d".format(Locale.forLanguageTag("es-EC"), this)
 
     private fun ResultadoImportacion.resumen(invalidas: Int): String = listOfNotNull(
         when (importados) {

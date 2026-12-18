@@ -1,5 +1,6 @@
 package com.fastpos.app.datos
 
+import androidx.room.withTransaction
 import com.fastpos.app.dominio.Carrito
 import com.fastpos.app.dominio.ImporteGravado
 import com.fastpos.app.dominio.desglosarIvaIncluido
@@ -7,6 +8,7 @@ import com.fastpos.app.dominio.normalizar
 import com.fastpos.app.factura.Ambiente
 import com.fastpos.app.factura.Comprador
 import com.fastpos.app.factura.Entrega
+import com.fastpos.app.factura.identificacionPareja
 import java.security.SecureRandom
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -189,8 +191,32 @@ class Repositorio(private val db: BaseDatos, private val ahora: () -> Long = Sys
                 nota = l.nota,
             )
         }
-        return db.ventas().registrar(venta, lineas, comprador?.let { facturaNueva(venta, it, entrega) })
+        val factura = comprador?.let { facturaNueva(venta, it, entrega) }
+        // El cliente se guarda con la venta: si algo falla, no queda una sin la otra.
+        return db.withTransaction {
+            val guardada = db.ventas().registrar(venta, lineas, factura)
+            if (factura != null) {
+                db.clientes().facturado(Cliente(factura.identificacion, factura.nombre, factura.correo, venta.creadaEn), identificacionPareja(factura.identificacion))
+            }
+            guardada
+        }
     }
+
+    /**
+     * Los datos guardados de quien tiene ese número, o de la misma persona con su cédula o su RUC.
+     * La factura sale con el número que se escribió.
+     */
+    suspend fun cliente(numero: String): Comprador? {
+        val hallados = db.clientes().buscar(listOfNotNull(numero, identificacionPareja(numero)))
+        val c = hallados.firstOrNull { it.identificacion == numero } ?: hallados.firstOrNull() ?: return null
+        return Comprador(numero, c.nombre, c.correo)
+    }
+
+    val cantidadClientes: Flow<Int> = db.clientes().cantidad()
+
+    /** Lo ya guardado, que viene de facturas, gana sobre el archivo. */
+    suspend fun importarClientes(filas: List<Comprador>): ResultadoClientes =
+        db.clientes().importar(filas.map { Cliente(it.identificacion, it.nombre, it.correo, ahora()) })
 
     private suspend fun facturaNueva(venta: Venta, comprador: Comprador, entrega: Entrega): Factura {
         require(comprador.completo && entrega.porCorreo)
@@ -227,9 +253,6 @@ class Repositorio(private val db: BaseDatos, private val ahora: () -> Long = Sys
 
     suspend fun siguienteSecuencial(ambiente: Ambiente, emisor: Emisor): Long =
         maxOf(db.ventas().ultimoSecuencial(ambiente, emisor.establecimiento, emisor.puntoEmision) + 1, emisor.siguienteFactura)
-
-    suspend fun compradorPrevio(identificacion: String): Comprador? =
-        db.ventas().facturaPrevia(identificacion)?.let { Comprador(it.identificacion, it.nombre, it.correo) }
 
     suspend fun anular(ventaId: String, motivo: String): Boolean {
         require(motivo.isNotBlank())

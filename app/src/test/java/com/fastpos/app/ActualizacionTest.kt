@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.fastpos.app.datos.BaseDatos
 import com.fastpos.app.datos.Repositorio
 import com.fastpos.app.datos.ModoIva
+import com.fastpos.app.factura.Comprador
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -78,6 +79,38 @@ class ActualizacionTest {
         }
         val db = BaseDatos.crear(contexto)
         assertEquals(mapOf("a" to "carne", "b" to "papas"), Repositorio(db).menu.first().productos.associate { it.producto.id to it.producto.dibujo })
+        db.close()
+    }
+
+    @Test fun quienesYaFacturaronPasanALaTablaDeClientes() = runBlocking {
+        contexto.deleteDatabase("fastpos.db")
+        crear(10) { db ->
+            // La misma persona facturó dos veces y cambió su correo; otra facturó una vez.
+            listOf(
+                Triple("v1", 100L, listOf("1712345675", "ANA PERES", "ana@viejo.com")),
+                Triple("v2", 200L, listOf("1712345675", "ANA PÉREZ", "ana@nuevo.com")),
+                Triple("v3", 150L, listOf("0923456784001", "BETO RUIZ", "beto@correo.com")),
+            ).forEachIndexed { i, (id, cuando, c) ->
+                db.execSQL(
+                    "INSERT INTO venta (id, numero, creadaEn, formaPago, recibidoCentavos, subtotalCentavos, ivaCentavos, totalCentavos, estadoFactura) " +
+                        "VALUES ('$id', ${i + 1}, $cuando, 'TRANSFERENCIA', NULL, 100, 0, 100, 'AUTORIZADA')",
+                )
+                db.execSQL(
+                    "INSERT INTO factura (ventaId, ambiente, establecimiento, puntoEmision, secuencial, codigoNumerico, creadaEn, identificacion, nombre, correo, " +
+                        "claveAcceso, xml, respuesta, autorizadaEn, entrega) VALUES ('$id', 'PRODUCCION', '001', '001', ${i + 1}, '12345678', $cuando, " +
+                        "'${c[0]}', '${c[1]}', '${c[2]}', '', '', '', '', 'AMBAS')",
+                )
+            }
+        }
+        val db = BaseDatos.crear(contexto)
+        val repo = Repositorio(db)
+
+        assertEquals(2, repo.cantidadClientes.first())
+        assertEquals(Comprador("1712345675", "ANA PÉREZ", "ana@nuevo.com"), repo.cliente("1712345675"))
+        // Facturó con su RUC y vuelve con su cédula.
+        assertEquals(Comprador("0923456784", "BETO RUIZ", "beto@correo.com"), repo.cliente("0923456784"))
+        // Las facturas no cambian.
+        assertEquals(3, repo.ventas(0, 0, 30).first().ventas.count { it.factura != null })
         db.close()
     }
 

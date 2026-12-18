@@ -77,6 +77,7 @@ fun PantallaAjustes(vm: PosViewModel, menu: Menu, oscuro: Boolean, compacta: Boo
                         SeccionFirma(vm)
                         SeccionCorreo(vm)
                         SeccionAmbiente(vm)
+                        SeccionClientes(vm)
                         SeccionImpresora(vm)
                         SeccionEquipo(vm, menu, oscuro, compacta)
                     }
@@ -87,6 +88,7 @@ fun PantallaAjustes(vm: PosViewModel, menu: Menu, oscuro: Boolean, compacta: Boo
                 SeccionFirma(vm)
                 SeccionCorreo(vm)
                 SeccionAmbiente(vm)
+                SeccionClientes(vm)
                 SeccionImpresora(vm)
                 SeccionEquipo(vm, menu, oscuro, compacta)
             }

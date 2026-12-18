@@ -193,6 +193,20 @@ data class Factura(
     val correoEnviadoEn: Long? = null,
 )
 
+/**
+ * A nombre de quién se facturó, para no escribir sus datos otra vez.
+ * La cédula o el RUC es la clave: SQLite la ordena en un índice y la encuentra sin recorrer la tabla.
+ * Las facturas guardan su propia copia: corregir aquí un nombre no cambia las ya emitidas.
+ */
+@Entity(tableName = "cliente")
+data class Cliente(
+    @PrimaryKey val identificacion: String,
+    val nombre: String,
+    val correo: String,
+    /** Cuándo se facturó o se importó por última vez. */
+    val actualizadoEn: Long,
+)
+
 /** Lo que se muestra de una factura. No incluye el documento, que pesa demasiado para una lista. */
 data class DatosFactura(
     val ventaId: String,

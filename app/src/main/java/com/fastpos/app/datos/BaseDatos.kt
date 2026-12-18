@@ -6,6 +6,7 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.DeleteColumn
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RenameColumn
 import androidx.room.Room
@@ -134,10 +135,6 @@ interface VentaDao {
     @Query("SELECT * FROM factura WHERE ventaId = :ventaId")
     suspend fun factura(ventaId: String): Factura?
 
-    /** La más reciente a nombre de esa persona: evita escribir otra vez sus datos. */
-    @Query("SELECT * FROM factura WHERE identificacion = :identificacion ORDER BY creadaEn DESC LIMIT 1")
-    suspend fun facturaPrevia(identificacion: String): Factura?
-
     /** Las que se quedaron a medias, por falta de internet o porque se cerró la app. */
     @Query("SELECT id FROM venta WHERE estadoFactura IN ('PENDIENTE_ENVIO', 'EN_PROCESAMIENTO') AND anuladaEn IS NULL ORDER BY numero")
     suspend fun facturasSinTerminar(): List<String>
@@ -258,9 +255,57 @@ interface VentaDao {
     suspend fun marcarComanda(id: String, cuando: Long)
 }
 
+/**
+ * @param nuevos no estaban en la app.
+ * @param conCorreo ya estaban sin correo y el archivo lo trajo.
+ * @param yaEstaban ya estaban en la app: sus datos no se tocan, porque vienen de una factura más reciente.
+ */
+data class ResultadoClientes(val nuevos: Int, val conCorreo: Int, val yaEstaban: Int)
+
+@Dao
+interface ClienteDao {
+    /** Cada número se busca por el índice de la clave, sin recorrer la tabla. */
+    @Query("SELECT * FROM cliente WHERE identificacion IN (:numeros)")
+    suspend fun buscar(numeros: List<String>): List<Cliente>
+
+    @Query("SELECT COUNT(*) FROM cliente")
+    fun cantidad(): Flow<Int>
+
+    @Upsert suspend fun guardar(cliente: Cliente)
+
+    @Query("UPDATE cliente SET nombre = :nombre, correo = :correo, actualizadoEn = :cuando WHERE identificacion = :identificacion")
+    suspend fun corregir(identificacion: String, nombre: String, correo: String, cuando: Long)
+
+    /** Lo que ya está guardado no se pisa: devuelve -1 por cada uno que ya existía. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertarNuevos(clientes: List<Cliente>): List<Long>
+
+    @Query("UPDATE cliente SET correo = :correo WHERE identificacion = :identificacion AND correo = ''")
+    suspend fun completarCorreo(identificacion: String, correo: String): Int
+
+    /** Al facturar quedan los datos que se usaron. Si la misma persona está con su cédula y su RUC, se corrigen los dos. */
+    @Transaction
+    suspend fun facturado(cliente: Cliente, pareja: String?) {
+        guardar(cliente)
+        if (pareja != null) corregir(pareja, cliente.nombre, cliente.correo, cliente.actualizadoEn)
+    }
+
+    /** Agrega los que faltan y completa el correo de quien no lo tenía. Todo o nada. */
+    @Transaction
+    suspend fun importar(clientes: List<Cliente>): ResultadoClientes {
+        val nuevos = insertarNuevos(clientes).count { it != -1L }
+        // Los recién agregados ya traen su correo: la condición correo = '' solo alcanza a los que ya estaban.
+        val conCorreo = clientes.filter { it.correo.isNotEmpty() }.sumOf { completarCorreo(it.identificacion, it.correo) }
+        return ResultadoClientes(nuevos, conCorreo, clientes.size - nuevos)
+    }
+}
+
 @Database(
-    entities = [TarifaIva::class, Negocio::class, Categoria::class, Producto::class, Venta::class, VentaLinea::class, Emisor::class, Factura::class],
-    version = 10,
+    entities = [
+        TarifaIva::class, Negocio::class, Categoria::class, Producto::class, Venta::class, VentaLinea::class, Emisor::class, Factura::class,
+        Cliente::class,
+    ],
+    version = 11,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = BaseDatos.IvaPorNegocio::class),
         AutoMigration(from = 2, to = 3, spec = BaseDatos.ModosDeIva::class),
@@ -271,11 +316,28 @@ interface VentaDao {
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9),
         AutoMigration(from = 9, to = 10),
+        AutoMigration(from = 10, to = 11, spec = BaseDatos.ClientesDesdeFacturas::class),
     ],
 )
 abstract class BaseDatos : RoomDatabase() {
     abstract fun menu(): MenuDao
     abstract fun ventas(): VentaDao
+    abstract fun clientes(): ClienteDao
+
+    /**
+     * v11: nace la tabla de clientes con quienes ya pidieron factura, para que nadie deje de aparecer.
+     * De cada cédula o RUC se toman los datos de su factura más reciente: SQLite toma las demás columnas
+     * de la fila que tiene el MAX(creadaEn).
+     */
+    class ClientesDesdeFacturas : AutoMigrationSpec {
+        override fun onPostMigrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "INSERT OR IGNORE INTO cliente (identificacion, nombre, correo, actualizadoEn) " +
+                    "SELECT identificacion, nombre, correo, MAX(creadaEn) FROM factura " +
+                    "WHERE identificacion != '' AND nombre != '' GROUP BY identificacion",
+            )
+        }
+    }
 
     /** v2: el IVA pasa del producto y la categoría al tipo de negocio. Las ventas guardan su propia tarifa y no cambian. */
     @DeleteColumn(tableName = "categoria", columnName = "tarifaId")

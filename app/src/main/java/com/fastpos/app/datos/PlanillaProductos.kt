@@ -40,14 +40,19 @@ object PlanillaProductos {
     private val ESPACIOS = Regex("\\s+")
 
     /** @param numero Excel la guardó como número, así que el punto siempre es decimal. */
-    private class Celda(val texto: String, val numero: Boolean)
+    internal class Celda(val texto: String, val numero: Boolean)
 
-    fun leer(entrada: InputStream): Planilla {
+    /** Las filas de la primera hoja, con sus celdas por columna. La primera fila son los títulos. */
+    internal fun leerTabla(entrada: InputStream): List<Map<Int, Celda>> {
         val partes = abrir(entrada)
         val hoja = partes[HOJA]
             ?: throw PlanillaInvalida("El archivo no es una planilla de Excel (.xlsx).")
         val textos = partes[TEXTOS]?.let(::leerTextos).orEmpty()
-        val filas = leerFilas(hoja, textos)
+        return leerFilas(hoja, textos)
+    }
+
+    fun leer(entrada: InputStream): Planilla {
+        val filas = leerTabla(entrada)
         val titulos = filas.firstOrNull()?.mapValues { clave(it.value.texto) }
             ?: throw PlanillaInvalida("La planilla está vacía.")
 
@@ -129,7 +134,8 @@ object PlanillaProductos {
     private val siglas = setOf("BBQ")
     private val marcas = setOf("K", "W", "G")
 
-    private fun clave(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).lowercase().filter { it in 'a'..'z' }
+    /** «Número de documento» -> "numerodedocumento": así se reconocen los títulos aunque cambien tildes o espacios. */
+    internal fun clave(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).lowercase().filter { it in 'a'..'z' }
 
     /** Solo conserva los textos y una hoja: la primera o, si no existe, la que aparezca antes. */
     private fun abrir(entrada: InputStream): Map<String, ByteArray> {
